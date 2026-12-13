@@ -42,9 +42,19 @@ public static class AutoClickNative {
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
     public struct INPUT {
-        public uint type;
-        public MOUSEINPUT mi;
+        [FieldOffset(0)] public uint type;
+        [FieldOffset(8)] public MOUSEINPUT mi;
+        [FieldOffset(8)] public KEYBDINPUT ki;
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -54,6 +64,18 @@ public static class AutoClickNative {
         INPUT[] inputs = new INPUT[1];
         inputs[0].type = 0; // INPUT_MOUSE
         inputs[0].mi.dwFlags = flags;
+        SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    public static void SendKey(ushort vk, ushort scan, bool extended, bool keyUp) {
+        INPUT[] inputs = new INPUT[1];
+        inputs[0].type = 1; // INPUT_KEYBOARD
+        inputs[0].ki.wVk = vk;
+        inputs[0].ki.wScan = scan;
+        uint flags = 0x0008; // KEYEVENTF_SCANCODE: manda o codigo fisico da tecla
+        if (extended) flags |= 0x0001; // KEYEVENTF_EXTENDEDKEY
+        if (keyUp) flags |= 0x0002; // KEYEVENTF_KEYUP
+        inputs[0].ki.dwFlags = flags;
         SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
     }
 }
@@ -101,7 +123,7 @@ $script:configPath = Get-ConfigPath
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "AutoClique MIR4 by KRUSH"
-$form.Size = New-Object System.Drawing.Size(470, 770)
+$form.Size = New-Object System.Drawing.Size(470, 810)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedSingle"
 $form.MaximizeBox = $false
@@ -138,7 +160,7 @@ $btnDeleteMacro.Size = New-Object System.Drawing.Size(71, 26)
 $form.Controls.Add($btnDeleteMacro)
 
 $lblList = New-Object System.Windows.Forms.Label
-$lblList.Text = "Pontos na sequencia (selecione, mude o tempo e clique Aplicar):"
+$lblList.Text = "Passos da sequencia - cliques e teclas (selecione, mude o tempo e clique Aplicar):"
 $lblList.Location = New-Object System.Drawing.Point(15, 144)
 $lblList.Size = New-Object System.Drawing.Size(425, 20)
 $form.Controls.Add($lblList)
@@ -150,7 +172,7 @@ $list.Font = New-Object System.Drawing.Font("Consolas", 10)
 $form.Controls.Add($list)
 
 $lblInterval = New-Object System.Windows.Forms.Label
-$lblInterval.Text = "Tempo ate o clique (segundos):"
+$lblInterval.Text = "Tempo de espera (segundos):"
 $lblInterval.Location = New-Object System.Drawing.Point(15, 310)
 $lblInterval.Size = New-Object System.Drawing.Size(230, 22)
 $form.Controls.Add($lblInterval)
@@ -244,16 +266,38 @@ $btnClear.Location = New-Object System.Drawing.Point(311, 510)
 $btnClear.Size = New-Object System.Drawing.Size(129, 36)
 $form.Controls.Add($btnClear)
 
+$lblKey = New-Object System.Windows.Forms.Label
+$lblKey.Text = "Adicionar tecla na sequencia:"
+$lblKey.Location = New-Object System.Drawing.Point(15, 556)
+$lblKey.Size = New-Object System.Drawing.Size(175, 22)
+$form.Controls.Add($lblKey)
+
+$comboKey = New-Object System.Windows.Forms.ComboBox
+$comboKey.Location = New-Object System.Drawing.Point(195, 552)
+$comboKey.Size = New-Object System.Drawing.Size(120, 26)
+$comboKey.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+foreach ($keyName in @("ESC","Enter","Espaco","Tab","1","2","3","4","5","6","7","8","9","0","Q","W","E","R","T","A","S","D","F","G","Z","X","C","V","B","Seta cima","Seta baixo","Seta esquerda","Seta direita")) {
+    [void]$comboKey.Items.Add($keyName)
+}
+$comboKey.SelectedIndex = 0
+$form.Controls.Add($comboKey)
+
+$btnAddKey = New-Object System.Windows.Forms.Button
+$btnAddKey.Text = "Adicionar tecla"
+$btnAddKey.Location = New-Object System.Drawing.Point(323, 552)
+$btnAddKey.Size = New-Object System.Drawing.Size(117, 26)
+$form.Controls.Add($btnAddKey)
+
 $btnStart = New-Object System.Windows.Forms.Button
 $btnStart.Text = "INICIAR (F9)"
-$btnStart.Location = New-Object System.Drawing.Point(15, 556)
+$btnStart.Location = New-Object System.Drawing.Point(15, 590)
 $btnStart.Size = New-Object System.Drawing.Size(210, 44)
 $btnStart.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
 $form.Controls.Add($btnStart)
 
 $btnStop = New-Object System.Windows.Forms.Button
 $btnStop.Text = "PARAR (F10)"
-$btnStop.Location = New-Object System.Drawing.Point(235, 556)
+$btnStop.Location = New-Object System.Drawing.Point(235, 590)
 $btnStop.Size = New-Object System.Drawing.Size(205, 44)
 $btnStop.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
 $btnStop.Enabled = $false
@@ -261,7 +305,7 @@ $form.Controls.Add($btnStop)
 
 $lblCountdown = New-Object System.Windows.Forms.Label
 $lblCountdown.Text = "--:--.-"
-$lblCountdown.Location = New-Object System.Drawing.Point(15, 608)
+$lblCountdown.Location = New-Object System.Drawing.Point(15, 642)
 $lblCountdown.Size = New-Object System.Drawing.Size(425, 40)
 $lblCountdown.Font = New-Object System.Drawing.Font("Segoe UI", 20, [System.Drawing.FontStyle]::Bold)
 $lblCountdown.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
@@ -269,13 +313,13 @@ $form.Controls.Add($lblCountdown)
 
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = "Parado. Aperte F8 sobre o jogo para salvar o primeiro ponto."
-$lblStatus.Location = New-Object System.Drawing.Point(15, 652)
+$lblStatus.Location = New-Object System.Drawing.Point(15, 686)
 $lblStatus.Size = New-Object System.Drawing.Size(425, 40)
 $form.Controls.Add($lblStatus)
 
 $lblBrand = New-Object System.Windows.Forms.Label
 $lblBrand.Text = "AutoClique MIR4 by KRUSH"
-$lblBrand.Location = New-Object System.Drawing.Point(15, 698)
+$lblBrand.Location = New-Object System.Drawing.Point(15, 732)
 $lblBrand.Size = New-Object System.Drawing.Size(425, 22)
 $lblBrand.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
 $lblBrand.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
@@ -294,7 +338,11 @@ function Refresh-List {
     $list.Items.Clear()
     for ($i = 0; $i -lt $script:points.Count; $i++) {
         $p = $script:points[$i]
-        [void]$list.Items.Add(("{0}. X={1}  Y={2}  -> espera {3}s e clica" -f ($i + 1), $p.X, $p.Y, $p.Interval))
+        if ($p.Type -eq "tecla") {
+            [void]$list.Items.Add(("{0}. TECLA {1}  -> espera {2}s e aperta" -f ($i + 1), $p.Key, $p.Interval))
+        } else {
+            [void]$list.Items.Add(("{0}. CLIQUE X={1}  Y={2}  -> espera {3}s e clica" -f ($i + 1), $p.X, $p.Y, $p.Interval))
+        }
     }
     if ($selected -ge 0 -and $selected -lt $list.Items.Count) {
         $list.SelectedIndex = $selected
@@ -308,7 +356,7 @@ function Get-CurrentState {
     return [ordered]@{
         nome = $comboMacro.Text.Trim()
         pontos = @($script:points | ForEach-Object {
-            [ordered]@{ x = [int]$_.X; y = [int]$_.Y; tempo = [double]$_.Interval }
+            [ordered]@{ tipo = [string]$_.Type; tecla = [string]$_.Key; x = [int]$_.X; y = [int]$_.Y; tempo = [double]$_.Interval }
         })
         variacao = [double]$numVar.Value
         repeticoes = [int]$numCycles.Value
@@ -367,7 +415,11 @@ function Apply-State($state) {
     $script:points.Clear()
     foreach ($p in @($state.pontos)) {
         if ($null -eq $p) { continue }
+        $tipo = "clique"
+        if ($p.tipo -eq "tecla") { $tipo = "tecla" }
         [void]$script:points.Add([PSCustomObject]@{
+            Type = $tipo
+            Key = [string]$p.tecla
             X = [int]$p.x
             Y = [int]$p.y
             Interval = [double]$p.tempo
@@ -451,6 +503,8 @@ function Add-Point {
     if ($script:running) { return }
     $pos = [System.Windows.Forms.Cursor]::Position
     $point = [PSCustomObject]@{
+        Type = "clique"
+        Key = ""
         X = $pos.X
         Y = $pos.Y
         Interval = [double]$numInterval.Value
@@ -459,7 +513,47 @@ function Add-Point {
     Refresh-List
     $list.SelectedIndex = $script:points.Count - 1
     Save-ConfigFile
-    $lblStatus.Text = "Ponto $($script:points.Count) salvo em X=$($pos.X), Y=$($pos.Y). F8 salva outro, F9 inicia a contagem."
+    $lblStatus.Text = "Passo $($script:points.Count): clique em X=$($pos.X), Y=$($pos.Y). F8 adiciona outro clique, ou adicione uma tecla."
+}
+
+# Mapa de teclas: nome -> codigo virtual, codigo fisico (scan) e tecla estendida
+$script:keyMap = @{
+    "ESC" = @(0x1B, 0x01, $false)
+    "Enter" = @(0x0D, 0x1C, $false)
+    "Espaco" = @(0x20, 0x39, $false)
+    "Tab" = @(0x09, 0x0F, $false)
+    "1" = @(0x31, 0x02, $false); "2" = @(0x32, 0x03, $false); "3" = @(0x33, 0x04, $false)
+    "4" = @(0x34, 0x05, $false); "5" = @(0x35, 0x06, $false); "6" = @(0x36, 0x07, $false)
+    "7" = @(0x37, 0x08, $false); "8" = @(0x38, 0x09, $false); "9" = @(0x39, 0x0A, $false)
+    "0" = @(0x30, 0x0B, $false)
+    "Q" = @(0x51, 0x10, $false); "W" = @(0x57, 0x11, $false); "E" = @(0x45, 0x12, $false)
+    "R" = @(0x52, 0x13, $false); "T" = @(0x54, 0x14, $false)
+    "A" = @(0x41, 0x1E, $false); "S" = @(0x53, 0x1F, $false); "D" = @(0x44, 0x20, $false)
+    "F" = @(0x46, 0x21, $false); "G" = @(0x47, 0x22, $false)
+    "Z" = @(0x5A, 0x2C, $false); "X" = @(0x58, 0x2D, $false); "C" = @(0x43, 0x2E, $false)
+    "V" = @(0x56, 0x2F, $false); "B" = @(0x42, 0x30, $false)
+    "Seta cima" = @(0x26, 0x48, $true)
+    "Seta baixo" = @(0x28, 0x50, $true)
+    "Seta esquerda" = @(0x25, 0x4B, $true)
+    "Seta direita" = @(0x27, 0x4D, $true)
+}
+
+function Add-KeyStep {
+    if ($script:running) { return }
+    $keyName = [string]$comboKey.SelectedItem
+    if (-not $keyName) { $keyName = "ESC" }
+    $step = [PSCustomObject]@{
+        Type = "tecla"
+        Key = $keyName
+        X = 0
+        Y = 0
+        Interval = [double]$numInterval.Value
+    }
+    [void]$script:points.Add($step)
+    Refresh-List
+    $list.SelectedIndex = $script:points.Count - 1
+    Save-ConfigFile
+    $lblStatus.Text = "Passo $($script:points.Count): tecla $keyName apos esperar $($numInterval.Value)s. Monte a sequencia e aperte F9."
 }
 
 function Get-WaitSeconds($point) {
@@ -491,6 +585,8 @@ function Stop-AutoClick {
     $btnSaveMacro.Enabled = $true
     $btnDeleteMacro.Enabled = $true
     $comboMacro.Enabled = $true
+    $btnAddKey.Enabled = $true
+    $comboKey.Enabled = $true
     $lblCountdown.Text = "--:--.-"
     $lblStatus.Text = "Parado. Cliques executados nesta sessao: $($script:clickCount)."
     Save-ConfigFile
@@ -520,7 +616,9 @@ function Start-AutoClick {
     $btnSaveMacro.Enabled = $false
     $btnDeleteMacro.Enabled = $false
     $comboMacro.Enabled = $false
-    $lblStatus.Text = "Contando... ao zerar, clica no ponto 1 de $($script:points.Count). Deixe o jogo em foco. F10 para."
+    $btnAddKey.Enabled = $false
+    $comboKey.Enabled = $false
+    $lblStatus.Text = "Contando... ao zerar, executa o passo 1 de $($script:points.Count). Deixe o jogo em foco. F10 para."
     Save-ConfigFile
     if ($chkMinimize.Checked) {
         $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
@@ -552,6 +650,20 @@ function Invoke-ClickAt($x, $y) {
     }
 }
 
+function Invoke-Step($step) {
+    if ($step.Type -eq "tecla") {
+        $codes = $script:keyMap[[string]$step.Key]
+        if ($null -eq $codes) { $codes = $script:keyMap["ESC"] }
+        [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $false)
+        Start-Sleep -Milliseconds 90
+        [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $true)
+        Start-Sleep -Milliseconds 120
+        $script:clickCount++
+    } else {
+        Invoke-ClickAt $step.X $step.Y
+    }
+}
+
 function Start-TestClick {
     if ($script:running) { return }
     if ($script:points.Count -eq 0) {
@@ -571,6 +683,7 @@ function Start-TestClick {
 # ---------- Eventos ----------
 
 $btnAdd.Add_Click({ Add-Point })
+$btnAddKey.Add_Click({ Add-KeyStep })
 $btnSaveMacro.Add_Click({ Save-Macro })
 $btnDeleteMacro.Add_Click({ Delete-Macro })
 
@@ -664,9 +777,13 @@ $timer.Add_Tick({
             $point = $script:testPoint
             $script:testAt = $null
             $script:testPoint = $null
-            Invoke-ClickAt $point.X $point.Y
+            Invoke-Step $point
             $lblCountdown.Text = "--:--.-"
-            $lblStatus.Text = "Teste executado as $(Get-Date -Format 'HH:mm:ss') em X=$($point.X), Y=$($point.Y). Se o jogo nao reagiu, me avise."
+            if ($point.Type -eq "tecla") {
+                $lblStatus.Text = "Teste executado as $(Get-Date -Format 'HH:mm:ss'): tecla $($point.Key). Se o jogo nao reagiu, me avise."
+            } else {
+                $lblStatus.Text = "Teste executado as $(Get-Date -Format 'HH:mm:ss') em X=$($point.X), Y=$($point.Y). Se o jogo nao reagiu, me avise."
+            }
         }
         return
     }
@@ -677,10 +794,10 @@ $timer.Add_Tick({
     $lblCountdown.Text = Format-Countdown $remaining
     if ($remaining -gt 0) { return }
 
-    # Contagem zerou: executa o clique do ponto atual
+    # Contagem zerou: executa o passo atual (clique ou tecla)
     $point = $script:points[$script:currentIndex]
     $clickedIndex = $script:currentIndex
-    Invoke-ClickAt $point.X $point.Y
+    Invoke-Step $point
     $lastClickTime = Get-Date -Format 'HH:mm:ss'
 
     $isLast = ($script:currentIndex -eq ($script:points.Count - 1))
@@ -701,7 +818,7 @@ $timer.Add_Tick({
     }
 
     Schedule-NextClick
-    $lblStatus.Text = "Clicou no ponto $($clickedIndex + 1) as $lastClickTime (total: $($script:clickCount)). Contando para o ponto $($script:currentIndex + 1) de $($script:points.Count). F10 para."
+    $lblStatus.Text = "Executou o passo $($clickedIndex + 1) as $lastClickTime (total: $($script:clickCount)). Contando para o passo $($script:currentIndex + 1) de $($script:points.Count). F10 para."
 })
 
 $form.Add_FormClosing({

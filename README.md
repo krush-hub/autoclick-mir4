@@ -21,7 +21,13 @@ Monte os pontos e as opções do seu jeito, digite um nome no campo **Macro** (e
 
 Além disso, o programa tem memória: ao fechar e abrir de novo, ele volta exatamente como estava, com os pontos e opções da última sessão, pronto para apertar o F9. As macros ficam guardadas no arquivo `AutoClique-MIR4-macros.json`, criado ao lado do `.bat` — se mover o programa de pasta, leve esse arquivo junto para manter suas macros.
 
-## Teclas
+## Teclas na sequência (ESC e outras)
+
+A sequência não é só de cliques: dá para misturar **teclas** no meio. Selecione a tecla no campo **Adicionar tecla na sequência** (ESC já vem selecionado; também tem Enter, Espaço, Tab, números, letras e setas), ajuste o tempo de espera e clique em **Adicionar tecla**. O passo entra na lista na ordem, igual a um clique.
+
+Exemplo para acelerar uma tela do jogo: clique na função → espera 1s → **ESC** → espera 1s → clique de volta. Monte os passos nessa ordem, salve como macro e aperte F9.
+
+## Teclas de atalho do programa
 
 | Tecla | Ação |
 |---|---|
