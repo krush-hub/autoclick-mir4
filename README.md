@@ -21,11 +21,11 @@ Monte os pontos e as opções do seu jeito, digite um nome no campo **Macro** (e
 
 Além disso, o programa tem memória: ao fechar e abrir de novo, ele volta exatamente como estava, com os pontos e opções da última sessão, pronto para apertar o F9. As macros ficam guardadas no arquivo `AutoClique-MIR4-macros.json`, criado ao lado do `.bat` — se mover o programa de pasta, leve esse arquivo junto para manter suas macros.
 
-## Teclas na sequência (ESC e outras)
+## Modo speed (cliques por segundo)
 
-A sequência não é só de cliques: dá para misturar **teclas** no meio. Selecione a tecla no campo **Adicionar tecla na sequência** (ESC já vem selecionado; também tem Enter, Espaço, Tab, números, letras e setas), ajuste o tempo de espera e clique em **Adicionar tecla**. O passo entra na lista na ordem, igual a um clique.
+Para situações em que precisa clicar muito rápido no mesmo lugar — por exemplo, gastar pontos em uma técnica — marque **Modo speed** e escolha quantos **cliques por segundo** (de 1 a 50; 5, 10, 15...). Nesse modo os tempos de espera de cada ponto são ignorados: ele clica nos pontos da sequência nesse ritmo, sem parar, até apertar **F10**. Com um ponto só, é clique atrás de clique no mesmo lugar.
 
-Exemplo para acelerar uma tela do jogo: clique na função → espera 1s → **ESC** → espera 1s → clique de volta. Monte os passos nessa ordem, salve como macro e aperte F9.
+O modo speed e a velocidade escolhida também ficam salvos na macro e na memória da última sessão.
 
 ## Teclas de atalho do programa
 
