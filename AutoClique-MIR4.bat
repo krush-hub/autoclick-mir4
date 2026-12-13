@@ -102,6 +102,27 @@ public static class AutoClickNative {
         return SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
     }
 
+    public static uint SendKeyScan(ushort scan, bool extended, bool keyUp) {
+        INPUT[] inputs = new INPUT[1];
+        inputs[0].type = 1; // INPUT_KEYBOARD
+        inputs[0].ki.wVk = 0;
+        inputs[0].ki.wScan = scan;
+        uint flags = 0x0008; // KEYEVENTF_SCANCODE
+        if (extended) flags |= 0x0001;
+        if (keyUp) flags |= 0x0002;
+        inputs[0].ki.dwFlags = flags;
+        return SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    [DllImport("user32.dll")]
+    public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    [DllImport("user32.dll")]
+    public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
     public static string ForegroundTitle() {
         IntPtr hWnd = GetForegroundWindow();
         System.Text.StringBuilder sb = new System.Text.StringBuilder(256);
@@ -669,6 +690,7 @@ function Move-MouseSmooth($targetX, $targetY) {
 $script:lastClickX = 0
 $script:lastClickY = 0
 $script:lastKeyDiag = ""
+$script:keyMethod = 0
 
 function Invoke-ClickAt($x, $y) {
     $script:lastClickX = $x
@@ -686,7 +708,7 @@ function Invoke-ClickAt($x, $y) {
     }
 }
 
-function Invoke-Step($step) {
+function Invoke-Step($step, $isTest = $false) {
     if ($step.Type -eq "tecla") {
         $codes = $script:keyMap[[string]$step.Key]
         if ($null -eq $codes) { $codes = $script:keyMap["ESC"] }
@@ -701,6 +723,7 @@ function Invoke-Step($step) {
                 }
             }
         }
+        $hwnd = [IntPtr]::Zero
         if ($script:lastClickX -ne 0 -or $script:lastClickY -ne 0) {
             $pt = New-Object AutoClickNative+POINT
             $pt.x = $script:lastClickX
@@ -713,11 +736,62 @@ function Invoke-Step($step) {
             }
         }
         Start-Sleep -Milliseconds 150
-        $sentDown = [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $false)
-        Start-Sleep -Milliseconds 180
-        $sentUp = [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $true)
+        # Metodos de envio da tecla. O F7 (teste) alterna o metodo a cada uso
+        # para descobrir qual o jogo aceita; a macro usa o metodo atual.
+        $methodNames = @("virtual", "scan", "keybd_event", "PostMessage", "SendMessage")
+        if ($isTest) {
+            $method = $script:keyMethod % 5
+            $script:keyMethod++
+        } elseif ($script:keyMethod -gt 0) {
+            # A macro usa o ultimo metodo testado no F7
+            $method = ($script:keyMethod - 1) % 5
+        } else {
+            $method = 0
+        }
+        $vk = [ushort]$codes[0]
+        $scan = [ushort]$codes[1]
+        $ext = [bool]$codes[2]
+        $diag = ""
+        switch ($method) {
+            0 {
+                $d = [AutoClickNative]::SendKey($vk, $scan, $ext, $false)
+                Start-Sleep -Milliseconds 180
+                $u = [AutoClickNative]::SendKey($vk, $scan, $ext, $true)
+                $diag = "envio=$d/$u"
+            }
+            1 {
+                $d = [AutoClickNative]::SendKeyScan($scan, $ext, $false)
+                Start-Sleep -Milliseconds 180
+                $u = [AutoClickNative]::SendKeyScan($scan, $ext, $true)
+                $diag = "envio=$d/$u"
+            }
+            2 {
+                $flagsDown = 0
+                if ($ext) { $flagsDown = 1 }
+                [AutoClickNative]::keybd_event([byte]$vk, [byte]$scan, [uint32]$flagsDown, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 180
+                [AutoClickNative]::keybd_event([byte]$vk, [byte]$scan, [uint32]($flagsDown -bor 2), [UIntPtr]::Zero)
+                $diag = "keybd_event ok"
+            }
+            3 {
+                $lDown = [IntPtr](($scan -shl 16) -bor 1)
+                $lUp = [IntPtr](($scan -shl 16) -bor 0xC0000001)
+                $okD = [AutoClickNative]::PostMessage($hwnd, 0x0100, [IntPtr]$vk, $lDown)
+                Start-Sleep -Milliseconds 180
+                $okU = [AutoClickNative]::PostMessage($hwnd, 0x0101, [IntPtr]$vk, $lUp)
+                $diag = "post=$okD/$okU"
+            }
+            4 {
+                $lDown = [IntPtr](($scan -shl 16) -bor 1)
+                $lUp = [IntPtr](($scan -shl 16) -bor 0xC0000001)
+                [void][AutoClickNative]::SendMessage($hwnd, 0x0100, [IntPtr]$vk, $lDown)
+                Start-Sleep -Milliseconds 180
+                [void][AutoClickNative]::SendMessage($hwnd, 0x0101, [IntPtr]$vk, $lUp)
+                $diag = "sendmessage ok"
+            }
+        }
         Start-Sleep -Milliseconds 250
-        $script:lastKeyDiag = "envio=$sentDown/$sentUp, janela em foco: $([AutoClickNative]::ForegroundTitle())"
+        $script:lastKeyDiag = "metodo $($method + 1)/5 ($($methodNames[$method])), $diag, janela: $([AutoClickNative]::ForegroundTitle())"
         $script:clickCount++
     } else {
         Invoke-ClickAt $step.X $step.Y
@@ -837,10 +911,10 @@ $timer.Add_Tick({
             $point = $script:testPoint
             $script:testAt = $null
             $script:testPoint = $null
-            Invoke-Step $point
+            Invoke-Step $point $true
             $lblCountdown.Text = "--:--.-"
             if ($point.Type -eq "tecla") {
-                $lblStatus.Text = "Teste da tecla $($point.Key) as $(Get-Date -Format 'HH:mm:ss') ($script:lastKeyDiag)."
+                $lblStatus.Text = "Teste da tecla $($point.Key) ($script:lastKeyDiag). Nao funcionou? F7 de novo testa o proximo metodo."
             } else {
                 $lblStatus.Text = "Teste executado as $(Get-Date -Format 'HH:mm:ss') em X=$($point.X), Y=$($point.Y). Se o jogo nao reagiu, me avise."
             }
