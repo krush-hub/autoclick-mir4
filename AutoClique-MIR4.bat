@@ -68,11 +68,13 @@ public static class AutoClickNative {
     }
 
     public static void SendKey(ushort vk, ushort scan, bool extended, bool keyUp) {
+        // Tecla virtual pura (sem scan code): com KEYEVENTF_SCANCODE
+        // o MIR4 ignorava o ESC, entao o envio vai pelo codigo virtual.
         INPUT[] inputs = new INPUT[1];
         inputs[0].type = 1; // INPUT_KEYBOARD
         inputs[0].ki.wVk = vk;
-        inputs[0].ki.wScan = scan;
-        uint flags = 0x0008; // KEYEVENTF_SCANCODE: manda o codigo fisico da tecla
+        inputs[0].ki.wScan = 0;
+        uint flags = 0;
         if (extended) flags |= 0x0001; // KEYEVENTF_EXTENDEDKEY
         if (keyUp) flags |= 0x0002; // KEYEVENTF_KEYUP
         inputs[0].ki.dwFlags = flags;
@@ -654,10 +656,11 @@ function Invoke-Step($step) {
     if ($step.Type -eq "tecla") {
         $codes = $script:keyMap[[string]$step.Key]
         if ($null -eq $codes) { $codes = $script:keyMap["ESC"] }
+        Start-Sleep -Milliseconds 100
         [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $false)
-        Start-Sleep -Milliseconds 90
+        Start-Sleep -Milliseconds 180
         [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $true)
-        Start-Sleep -Milliseconds 120
+        Start-Sleep -Milliseconds 250
         $script:clickCount++
     } else {
         Invoke-ClickAt $step.X $step.Y
