@@ -1,20 +1,19 @@
 <# :
 @echo off
-title AutoClique MIR4
 set "AUTOCLIQUE_FILE=%~f0"
 net session >nul 2>&1
 if %errorlevel% neq 0 (
-  echo Pedindo permissao de administrador ^(necessario para o clique chegar no jogo^)...
-  powershell -NoProfile -Command "Start-Process -FilePath $env:AUTOCLIQUE_FILE -Verb RunAs"
+  powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath $env:AUTOCLIQUE_FILE -Verb RunAs -WindowStyle Hidden"
   exit /b
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Expression (Get-Content -LiteralPath $env:AUTOCLIQUE_FILE -Raw)"
+start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Invoke-Expression (Get-Content -LiteralPath $env:AUTOCLIQUE_FILE -Raw)"
 exit /b
 #>
 
-# AutoClique simples para Windows - arquivo unico, sem instalar nada.
+# AutoClique MIR4 by KRUSH - arquivo unico, sem instalar nada, sem janela de CMD.
 # F8 adiciona ponto | F9 inicia a contagem | F10 para | F7 testa o ponto selecionado
-# O tempo de cada ponto e a espera ANTES de clicar nele: a contagem zera e o clique acontece.
+# Macros: salve configuracoes prontas (pontos + tempos + opcoes) e selecione na lista.
+# Ao fechar e abrir de novo, a ultima sessao volta exatamente como estava.
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -25,6 +24,12 @@ using System.Runtime.InteropServices;
 public static class AutoClickNative {
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetConsoleWindow();
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MOUSEINPUT {
@@ -54,6 +59,9 @@ public static class AutoClickNative {
 }
 "@
 
+# Garante que nenhuma janela de console fique atras do programa
+[void][AutoClickNative]::ShowWindow([AutoClickNative]::GetConsoleWindow(), 0)
+
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $script:points = New-Object System.Collections.ArrayList
@@ -69,11 +77,31 @@ $script:prevF8 = $false
 $script:prevF9 = $false
 $script:prevF10 = $false
 $script:updatingUI = $false
+$script:loading = $false
 $script:random = New-Object System.Random
+$script:macros = @{}
+$script:currentMacroName = ""
+
+# Arquivo de memoria: fica ao lado do .bat (portatil). Se a pasta nao aceitar
+# gravacao, usa a pasta de dados do usuario.
+function Get-ConfigPath {
+    if ($env:AUTOCLIQUE_FILE) {
+        $dir = Split-Path -Parent $env:AUTOCLIQUE_FILE
+        if ($dir -and (Test-Path $dir)) {
+            return (Join-Path $dir "AutoClique-MIR4-macros.json")
+        }
+    }
+    $fallback = Join-Path $env:APPDATA "AutoCliqueMIR4"
+    if (-not (Test-Path $fallback)) {
+        New-Item -ItemType Directory -Path $fallback -Force | Out-Null
+    }
+    return (Join-Path $fallback "AutoClique-MIR4-macros.json")
+}
+$script:configPath = Get-ConfigPath
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "AutoClique - MIR4"
-$form.Size = New-Object System.Drawing.Size(470, 680)
+$form.Text = "AutoClique MIR4 by KRUSH"
+$form.Size = New-Object System.Drawing.Size(470, 770)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedSingle"
 $form.MaximizeBox = $false
@@ -84,26 +112,51 @@ $lblHelp.Location = New-Object System.Drawing.Point(15, 12)
 $lblHelp.Size = New-Object System.Drawing.Size(425, 68)
 $form.Controls.Add($lblHelp)
 
+$lblMacro = New-Object System.Windows.Forms.Label
+$lblMacro.Text = "Macro (configuracao salva): selecione para carregar, ou digite um nome e salve"
+$lblMacro.Location = New-Object System.Drawing.Point(15, 86)
+$lblMacro.Size = New-Object System.Drawing.Size(425, 20)
+$form.Controls.Add($lblMacro)
+
+$comboMacro = New-Object System.Windows.Forms.ComboBox
+$comboMacro.Location = New-Object System.Drawing.Point(15, 108)
+$comboMacro.Size = New-Object System.Drawing.Size(250, 26)
+$comboMacro.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDown
+$comboMacro.Text = "Macro 1"
+$form.Controls.Add($comboMacro)
+
+$btnSaveMacro = New-Object System.Windows.Forms.Button
+$btnSaveMacro.Text = "Salvar macro"
+$btnSaveMacro.Location = New-Object System.Drawing.Point(273, 108)
+$btnSaveMacro.Size = New-Object System.Drawing.Size(88, 26)
+$form.Controls.Add($btnSaveMacro)
+
+$btnDeleteMacro = New-Object System.Windows.Forms.Button
+$btnDeleteMacro.Text = "Excluir"
+$btnDeleteMacro.Location = New-Object System.Drawing.Point(369, 108)
+$btnDeleteMacro.Size = New-Object System.Drawing.Size(71, 26)
+$form.Controls.Add($btnDeleteMacro)
+
 $lblList = New-Object System.Windows.Forms.Label
 $lblList.Text = "Pontos na sequencia (selecione, mude o tempo e clique Aplicar):"
-$lblList.Location = New-Object System.Drawing.Point(15, 86)
+$lblList.Location = New-Object System.Drawing.Point(15, 144)
 $lblList.Size = New-Object System.Drawing.Size(425, 20)
 $form.Controls.Add($lblList)
 
 $list = New-Object System.Windows.Forms.ListBox
-$list.Location = New-Object System.Drawing.Point(15, 108)
+$list.Location = New-Object System.Drawing.Point(15, 166)
 $list.Size = New-Object System.Drawing.Size(425, 130)
 $list.Font = New-Object System.Drawing.Font("Consolas", 10)
 $form.Controls.Add($list)
 
 $lblInterval = New-Object System.Windows.Forms.Label
 $lblInterval.Text = "Tempo ate o clique (segundos):"
-$lblInterval.Location = New-Object System.Drawing.Point(15, 252)
+$lblInterval.Location = New-Object System.Drawing.Point(15, 310)
 $lblInterval.Size = New-Object System.Drawing.Size(230, 22)
 $form.Controls.Add($lblInterval)
 
 $numInterval = New-Object System.Windows.Forms.NumericUpDown
-$numInterval.Location = New-Object System.Drawing.Point(250, 248)
+$numInterval.Location = New-Object System.Drawing.Point(250, 306)
 $numInterval.Size = New-Object System.Drawing.Size(90, 26)
 $numInterval.Minimum = [decimal]0.2
 $numInterval.Maximum = [decimal]3600
@@ -114,18 +167,18 @@ $form.Controls.Add($numInterval)
 
 $btnApplyInterval = New-Object System.Windows.Forms.Button
 $btnApplyInterval.Text = "Aplicar"
-$btnApplyInterval.Location = New-Object System.Drawing.Point(348, 248)
+$btnApplyInterval.Location = New-Object System.Drawing.Point(348, 306)
 $btnApplyInterval.Size = New-Object System.Drawing.Size(92, 26)
 $form.Controls.Add($btnApplyInterval)
 
 $lblVar = New-Object System.Windows.Forms.Label
 $lblVar.Text = "Variacao aleatoria +/- (segundos):"
-$lblVar.Location = New-Object System.Drawing.Point(15, 284)
+$lblVar.Location = New-Object System.Drawing.Point(15, 342)
 $lblVar.Size = New-Object System.Drawing.Size(230, 22)
 $form.Controls.Add($lblVar)
 
 $numVar = New-Object System.Windows.Forms.NumericUpDown
-$numVar.Location = New-Object System.Drawing.Point(250, 280)
+$numVar.Location = New-Object System.Drawing.Point(250, 338)
 $numVar.Size = New-Object System.Drawing.Size(90, 26)
 $numVar.Minimum = [decimal]0
 $numVar.Maximum = [decimal]60
@@ -136,12 +189,12 @@ $form.Controls.Add($numVar)
 
 $lblCycles = New-Object System.Windows.Forms.Label
 $lblCycles.Text = "Repetir a sequencia (0 = sem parar):"
-$lblCycles.Location = New-Object System.Drawing.Point(15, 316)
+$lblCycles.Location = New-Object System.Drawing.Point(15, 374)
 $lblCycles.Size = New-Object System.Drawing.Size(230, 22)
 $form.Controls.Add($lblCycles)
 
 $numCycles = New-Object System.Windows.Forms.NumericUpDown
-$numCycles.Location = New-Object System.Drawing.Point(250, 312)
+$numCycles.Location = New-Object System.Drawing.Point(250, 370)
 $numCycles.Size = New-Object System.Drawing.Size(90, 26)
 $numCycles.Minimum = [decimal]0
 $numCycles.Maximum = [decimal]100000
@@ -150,57 +203,57 @@ $form.Controls.Add($numCycles)
 
 $chkReturn = New-Object System.Windows.Forms.CheckBox
 $chkReturn.Text = "Voltar o mouse para onde estava apos cada clique"
-$chkReturn.Location = New-Object System.Drawing.Point(15, 348)
+$chkReturn.Location = New-Object System.Drawing.Point(15, 406)
 $chkReturn.Size = New-Object System.Drawing.Size(425, 22)
 $form.Controls.Add($chkReturn)
 
 $chkMinimize = New-Object System.Windows.Forms.CheckBox
 $chkMinimize.Text = "Minimizar esta janela ao iniciar"
-$chkMinimize.Location = New-Object System.Drawing.Point(15, 372)
+$chkMinimize.Location = New-Object System.Drawing.Point(15, 430)
 $chkMinimize.Size = New-Object System.Drawing.Size(425, 22)
 $chkMinimize.Checked = $true
 $form.Controls.Add($chkMinimize)
 
 $chkTop = New-Object System.Windows.Forms.CheckBox
 $chkTop.Text = "Manter esta janela sempre por cima"
-$chkTop.Location = New-Object System.Drawing.Point(15, 396)
+$chkTop.Location = New-Object System.Drawing.Point(15, 454)
 $chkTop.Size = New-Object System.Drawing.Size(425, 22)
 $form.Controls.Add($chkTop)
 
 $chkFirstFast = New-Object System.Windows.Forms.CheckBox
 $chkFirstFast.Text = "Primeiro clique em 3s (sem esperar o tempo do ponto)"
-$chkFirstFast.Location = New-Object System.Drawing.Point(15, 420)
+$chkFirstFast.Location = New-Object System.Drawing.Point(15, 478)
 $chkFirstFast.Size = New-Object System.Drawing.Size(425, 22)
 $form.Controls.Add($chkFirstFast)
 
 $btnAdd = New-Object System.Windows.Forms.Button
 $btnAdd.Text = "Adicionar ponto (F8)"
-$btnAdd.Location = New-Object System.Drawing.Point(15, 452)
+$btnAdd.Location = New-Object System.Drawing.Point(15, 510)
 $btnAdd.Size = New-Object System.Drawing.Size(140, 36)
 $form.Controls.Add($btnAdd)
 
 $btnRemove = New-Object System.Windows.Forms.Button
 $btnRemove.Text = "Remover selecionado"
-$btnRemove.Location = New-Object System.Drawing.Point(163, 452)
+$btnRemove.Location = New-Object System.Drawing.Point(163, 510)
 $btnRemove.Size = New-Object System.Drawing.Size(140, 36)
 $form.Controls.Add($btnRemove)
 
 $btnClear = New-Object System.Windows.Forms.Button
 $btnClear.Text = "Limpar tudo"
-$btnClear.Location = New-Object System.Drawing.Point(311, 452)
+$btnClear.Location = New-Object System.Drawing.Point(311, 510)
 $btnClear.Size = New-Object System.Drawing.Size(129, 36)
 $form.Controls.Add($btnClear)
 
 $btnStart = New-Object System.Windows.Forms.Button
 $btnStart.Text = "INICIAR (F9)"
-$btnStart.Location = New-Object System.Drawing.Point(15, 498)
+$btnStart.Location = New-Object System.Drawing.Point(15, 556)
 $btnStart.Size = New-Object System.Drawing.Size(210, 44)
 $btnStart.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
 $form.Controls.Add($btnStart)
 
 $btnStop = New-Object System.Windows.Forms.Button
 $btnStop.Text = "PARAR (F10)"
-$btnStop.Location = New-Object System.Drawing.Point(235, 498)
+$btnStop.Location = New-Object System.Drawing.Point(235, 556)
 $btnStop.Size = New-Object System.Drawing.Size(205, 44)
 $btnStop.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
 $btnStop.Enabled = $false
@@ -208,7 +261,7 @@ $form.Controls.Add($btnStop)
 
 $lblCountdown = New-Object System.Windows.Forms.Label
 $lblCountdown.Text = "--:--.-"
-$lblCountdown.Location = New-Object System.Drawing.Point(15, 550)
+$lblCountdown.Location = New-Object System.Drawing.Point(15, 608)
 $lblCountdown.Size = New-Object System.Drawing.Size(425, 40)
 $lblCountdown.Font = New-Object System.Drawing.Font("Segoe UI", 20, [System.Drawing.FontStyle]::Bold)
 $lblCountdown.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
@@ -216,9 +269,17 @@ $form.Controls.Add($lblCountdown)
 
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = "Parado. Aperte F8 sobre o jogo para salvar o primeiro ponto."
-$lblStatus.Location = New-Object System.Drawing.Point(15, 594)
+$lblStatus.Location = New-Object System.Drawing.Point(15, 652)
 $lblStatus.Size = New-Object System.Drawing.Size(425, 40)
 $form.Controls.Add($lblStatus)
+
+$lblBrand = New-Object System.Windows.Forms.Label
+$lblBrand.Text = "AutoClique MIR4 by KRUSH"
+$lblBrand.Location = New-Object System.Drawing.Point(15, 698)
+$lblBrand.Size = New-Object System.Drawing.Size(425, 22)
+$lblBrand.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
+$lblBrand.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
+$form.Controls.Add($lblBrand)
 
 function Format-Countdown($seconds) {
     if ($seconds -lt 0) { $seconds = 0 }
@@ -241,6 +302,151 @@ function Refresh-List {
     $script:updatingUI = $false
 }
 
+# ---------- Memoria: macros + ultima sessao ----------
+
+function Get-CurrentState {
+    return [ordered]@{
+        nome = $comboMacro.Text.Trim()
+        pontos = @($script:points | ForEach-Object {
+            [ordered]@{ x = [int]$_.X; y = [int]$_.Y; tempo = [double]$_.Interval }
+        })
+        variacao = [double]$numVar.Value
+        repeticoes = [int]$numCycles.Value
+        voltarMouse = [bool]$chkReturn.Checked
+        minimizar = [bool]$chkMinimize.Checked
+        semprePorCima = [bool]$chkTop.Checked
+        primeiroRapido = [bool]$chkFirstFast.Checked
+    }
+}
+
+function Save-ConfigFile {
+    if ($script:loading) { return }
+    try {
+        $data = [ordered]@{
+            ultimaMacro = $script:currentMacroName
+            ultimaSessao = Get-CurrentState
+            macros = $script:macros
+        }
+        $json = $data | ConvertTo-Json -Depth 6
+        Set-Content -LiteralPath $script:configPath -Value $json -Encoding UTF8
+    } catch {
+        # Se a pasta do .bat nao aceitar gravacao, tenta a pasta do usuario
+        try {
+            $fallback = Join-Path $env:APPDATA "AutoCliqueMIR4"
+            if (-not (Test-Path $fallback)) {
+                New-Item -ItemType Directory -Path $fallback -Force | Out-Null
+            }
+            $script:configPath = Join-Path $fallback "AutoClique-MIR4-macros.json"
+            $data = [ordered]@{
+                ultimaMacro = $script:currentMacroName
+                ultimaSessao = Get-CurrentState
+                macros = $script:macros
+            }
+            $json = $data | ConvertTo-Json -Depth 6
+            Set-Content -LiteralPath $script:configPath -Value $json -Encoding UTF8
+        } catch {
+            $lblStatus.Text = "Nao consegui salvar a memoria em arquivo."
+        }
+    }
+}
+
+function Refresh-MacroCombo {
+    $text = $comboMacro.Text
+    $script:updatingUI = $true
+    $comboMacro.Items.Clear()
+    foreach ($name in ($script:macros.Keys | Sort-Object)) {
+        [void]$comboMacro.Items.Add($name)
+    }
+    $comboMacro.Text = $text
+    $script:updatingUI = $false
+}
+
+function Apply-State($state) {
+    if ($null -eq $state) { return }
+    $script:loading = $true
+    $script:points.Clear()
+    foreach ($p in @($state.pontos)) {
+        if ($null -eq $p) { continue }
+        [void]$script:points.Add([PSCustomObject]@{
+            X = [int]$p.x
+            Y = [int]$p.y
+            Interval = [double]$p.tempo
+        })
+    }
+    if ($null -ne $state.variacao) { $numVar.Value = [decimal]$state.variacao }
+    if ($null -ne $state.repeticoes) { $numCycles.Value = [decimal]$state.repeticoes }
+    $chkReturn.Checked = [bool]$state.voltarMouse
+    $chkMinimize.Checked = [bool]$state.minimizar
+    $chkTop.Checked = [bool]$state.semprePorCima
+    $chkFirstFast.Checked = [bool]$state.primeiroRapido
+    $form.TopMost = $chkTop.Checked
+    if ($state.nome) {
+        $comboMacro.Text = [string]$state.nome
+        $script:currentMacroName = [string]$state.nome
+    }
+    Refresh-List
+    if ($list.Items.Count -gt 0) {
+        $list.SelectedIndex = 0
+        $numInterval.Value = [decimal]$script:points[0].Interval
+    }
+    $script:loading = $false
+}
+
+function Load-ConfigFile {
+    if (-not (Test-Path $script:configPath)) { return $false }
+    try {
+        $data = Get-Content -LiteralPath $script:configPath -Raw | ConvertFrom-Json
+    } catch {
+        return $false
+    }
+    if ($null -ne $data.macros) {
+        foreach ($prop in $data.macros.PSObject.Properties) {
+            $script:macros[$prop.Name] = $prop.Value
+        }
+    }
+    Refresh-MacroCombo
+    if ($null -ne $data.ultimaSessao) {
+        Apply-State $data.ultimaSessao
+        return $true
+    }
+    if ($data.ultimaMacro -and $script:macros.ContainsKey([string]$data.ultimaMacro)) {
+        Apply-State $script:macros[[string]$data.ultimaMacro]
+        return $true
+    }
+    return $false
+}
+
+function Save-Macro {
+    $name = $comboMacro.Text.Trim()
+    if (-not $name) {
+        $lblStatus.Text = "Digite um nome para a macro (ex.: Macro 1) e clique Salvar macro."
+        $comboMacro.Focus()
+        return
+    }
+    $script:macros[$name] = Get-CurrentState
+    $script:currentMacroName = $name
+    Refresh-MacroCombo
+    $comboMacro.Text = $name
+    Save-ConfigFile
+    $lblStatus.Text = "Macro '$name' salva com $($script:points.Count) ponto(s). Selecione ela na lista para carregar quando quiser."
+}
+
+function Delete-Macro {
+    $name = $comboMacro.Text.Trim()
+    if (-not $name -or -not $script:macros.ContainsKey($name)) {
+        $lblStatus.Text = "Selecione uma macro salva na lista para excluir."
+        return
+    }
+    $script:macros.Remove($name)
+    if ($script:currentMacroName -eq $name) { $script:currentMacroName = "" }
+    Refresh-MacroCombo
+    $comboMacro.Text = ""
+    Save-ConfigFile
+    $lblStatus.Text = "Macro '$name' excluida. Os pontos na tela continuam como estao."
+}
+
+# ---------- Pontos e execucao ----------
+
 function Add-Point {
     if ($script:running) { return }
     $pos = [System.Windows.Forms.Cursor]::Position
@@ -252,6 +458,7 @@ function Add-Point {
     [void]$script:points.Add($point)
     Refresh-List
     $list.SelectedIndex = $script:points.Count - 1
+    Save-ConfigFile
     $lblStatus.Text = "Ponto $($script:points.Count) salvo em X=$($pos.X), Y=$($pos.Y). F8 salva outro, F9 inicia a contagem."
 }
 
@@ -281,8 +488,12 @@ function Stop-AutoClick {
     $btnRemove.Enabled = $true
     $btnClear.Enabled = $true
     $btnApplyInterval.Enabled = $true
+    $btnSaveMacro.Enabled = $true
+    $btnDeleteMacro.Enabled = $true
+    $comboMacro.Enabled = $true
     $lblCountdown.Text = "--:--.-"
     $lblStatus.Text = "Parado. Cliques executados nesta sessao: $($script:clickCount)."
+    Save-ConfigFile
 }
 
 function Start-AutoClick {
@@ -306,7 +517,11 @@ function Start-AutoClick {
     $btnRemove.Enabled = $false
     $btnClear.Enabled = $false
     $btnApplyInterval.Enabled = $false
+    $btnSaveMacro.Enabled = $false
+    $btnDeleteMacro.Enabled = $false
+    $comboMacro.Enabled = $false
     $lblStatus.Text = "Contando... ao zerar, clica no ponto 1 de $($script:points.Count). Deixe o jogo em foco. F10 para."
+    Save-ConfigFile
     if ($chkMinimize.Checked) {
         $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
     }
@@ -353,12 +568,27 @@ function Start-TestClick {
     }
 }
 
+# ---------- Eventos ----------
+
 $btnAdd.Add_Click({ Add-Point })
+$btnSaveMacro.Add_Click({ Save-Macro })
+$btnDeleteMacro.Add_Click({ Delete-Macro })
+
+$comboMacro.Add_SelectedIndexChanged({
+    if ($script:updatingUI -or $script:loading -or $script:running) { return }
+    $name = $comboMacro.Text.Trim()
+    if ($name -and $script:macros.ContainsKey($name)) {
+        Apply-State $script:macros[$name]
+        Save-ConfigFile
+        $lblStatus.Text = "Macro '$name' carregada com $($script:points.Count) ponto(s). F9 inicia."
+    }
+})
 
 $btnRemove.Add_Click({
     if ($list.SelectedIndex -ge 0) {
         $script:points.RemoveAt($list.SelectedIndex)
         Refresh-List
+        Save-ConfigFile
         $lblStatus.Text = "Ponto removido."
     }
 })
@@ -366,13 +596,22 @@ $btnRemove.Add_Click({
 $btnClear.Add_Click({
     $script:points.Clear()
     Refresh-List
+    Save-ConfigFile
     $lblStatus.Text = "Lista limpa."
 })
 
 $btnStart.Add_Click({ Start-AutoClick })
 $btnStop.Add_Click({ Stop-AutoClick })
 
-$chkTop.Add_CheckedChanged({ $form.TopMost = $chkTop.Checked })
+$chkTop.Add_CheckedChanged({
+    $form.TopMost = $chkTop.Checked
+    Save-ConfigFile
+})
+$chkReturn.Add_CheckedChanged({ Save-ConfigFile })
+$chkMinimize.Add_CheckedChanged({ Save-ConfigFile })
+$chkFirstFast.Add_CheckedChanged({ Save-ConfigFile })
+$numVar.Add_ValueChanged({ Save-ConfigFile })
+$numCycles.Add_ValueChanged({ Save-ConfigFile })
 
 $list.Add_SelectedIndexChanged({
     if ($script:updatingUI) { return }
@@ -387,6 +626,7 @@ $btnApplyInterval.Add_Click({
     if ($list.SelectedIndex -ge 0 -and -not $script:running) {
         $script:points[$list.SelectedIndex].Interval = [double]$numInterval.Value
         Refresh-List
+        Save-ConfigFile
         $lblStatus.Text = "Tempo do ponto $($list.SelectedIndex + 1) atualizado para $($numInterval.Value)s."
     } else {
         $lblStatus.Text = "Selecione um ponto da lista primeiro."
@@ -464,6 +704,22 @@ $timer.Add_Tick({
     $lblStatus.Text = "Clicou no ponto $($clickedIndex + 1) as $lastClickTime (total: $($script:clickCount)). Contando para o ponto $($script:currentIndex + 1) de $($script:points.Count). F10 para."
 })
 
-$form.Add_FormClosing({ $timer.Stop() })
+$form.Add_FormClosing({
+    Save-ConfigFile
+    $timer.Stop()
+})
+
+# Restaura a memoria (ultima sessao) antes de mostrar a janela
+if (Load-ConfigFile) {
+    if ($script:points.Count -gt 0) {
+        $macroLabel = $comboMacro.Text.Trim()
+        if ($macroLabel) {
+            $lblStatus.Text = "Memoria restaurada: '$macroLabel' com $($script:points.Count) ponto(s), pronto para o F9."
+        } else {
+            $lblStatus.Text = "Memoria restaurada com $($script:points.Count) ponto(s), pronto para o F9."
+        }
+    }
+}
+
 $timer.Start()
 [void]$form.ShowDialog()
