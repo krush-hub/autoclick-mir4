@@ -2,6 +2,10 @@
 
 Autoclique simples para Windows, em um único arquivo (`AutoClique-MIR4.bat`), sem instalar nada. Você marca os pontos da tela, define o tempo de espera de cada um e ele clica na sequência, em loop, com um contador visível até o próximo clique.
 
+<p align="center">
+  <img src="screenshot.png" alt="AutoClique em execução, com o contador até o próximo clique" width="380">
+</p>
+
 ## Como usar
 
 1. Baixe o `AutoClique-MIR4.bat` e abra com dois cliques.
