@@ -32,6 +32,27 @@ public static class AutoClickNative {
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct POINT {
+        public int x;
+        public int y;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct MOUSEINPUT {
         public int dx;
         public int dy;
@@ -67,7 +88,7 @@ public static class AutoClickNative {
         SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
     }
 
-    public static void SendKey(ushort vk, ushort scan, bool extended, bool keyUp) {
+    public static uint SendKey(ushort vk, ushort scan, bool extended, bool keyUp) {
         // Tecla virtual pura (sem scan code): com KEYEVENTF_SCANCODE
         // o MIR4 ignorava o ESC, entao o envio vai pelo codigo virtual.
         INPUT[] inputs = new INPUT[1];
@@ -78,7 +99,14 @@ public static class AutoClickNative {
         if (extended) flags |= 0x0001; // KEYEVENTF_EXTENDEDKEY
         if (keyUp) flags |= 0x0002; // KEYEVENTF_KEYUP
         inputs[0].ki.dwFlags = flags;
-        SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+        return SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    public static string ForegroundTitle() {
+        IntPtr hWnd = GetForegroundWindow();
+        System.Text.StringBuilder sb = new System.Text.StringBuilder(256);
+        GetWindowText(hWnd, sb, 256);
+        return sb.ToString();
     }
 }
 "@
@@ -638,7 +666,13 @@ function Move-MouseSmooth($targetX, $targetY) {
     }
 }
 
+$script:lastClickX = 0
+$script:lastClickY = 0
+$script:lastKeyDiag = ""
+
 function Invoke-ClickAt($x, $y) {
+    $script:lastClickX = $x
+    $script:lastClickY = $y
     $original = [System.Windows.Forms.Cursor]::Position
     Move-MouseSmooth $x $y
     Start-Sleep -Milliseconds 150
@@ -656,11 +690,34 @@ function Invoke-Step($step) {
     if ($step.Type -eq "tecla") {
         $codes = $script:keyMap[[string]$step.Key]
         if ($null -eq $codes) { $codes = $script:keyMap["ESC"] }
-        Start-Sleep -Milliseconds 100
-        [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $false)
+        # Tecla vai para a janela em foco: garante que e a janela do jogo
+        # (a que esta embaixo do ultimo clique), nao a do autoclique.
+        if ($script:lastClickX -eq 0 -and $script:lastClickY -eq 0) {
+            foreach ($s in $script:points) {
+                if ($s.Type -ne "tecla") {
+                    $script:lastClickX = $s.X
+                    $script:lastClickY = $s.Y
+                    break
+                }
+            }
+        }
+        if ($script:lastClickX -ne 0 -or $script:lastClickY -ne 0) {
+            $pt = New-Object AutoClickNative+POINT
+            $pt.x = $script:lastClickX
+            $pt.y = $script:lastClickY
+            $hwnd = [AutoClickNative]::WindowFromPoint($pt)
+            if ($hwnd -ne [IntPtr]::Zero) {
+                $root = [AutoClickNative]::GetAncestor($hwnd, 2)
+                if ($root -ne [IntPtr]::Zero) { $hwnd = $root }
+                [void][AutoClickNative]::SetForegroundWindow($hwnd)
+            }
+        }
+        Start-Sleep -Milliseconds 150
+        $sentDown = [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $false)
         Start-Sleep -Milliseconds 180
-        [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $true)
+        $sentUp = [AutoClickNative]::SendKey([ushort]$codes[0], [ushort]$codes[1], [bool]$codes[2], $true)
         Start-Sleep -Milliseconds 250
+        $script:lastKeyDiag = "envio=$sentDown/$sentUp, janela em foco: $([AutoClickNative]::ForegroundTitle())"
         $script:clickCount++
     } else {
         Invoke-ClickAt $step.X $step.Y
@@ -783,7 +840,7 @@ $timer.Add_Tick({
             Invoke-Step $point
             $lblCountdown.Text = "--:--.-"
             if ($point.Type -eq "tecla") {
-                $lblStatus.Text = "Teste executado as $(Get-Date -Format 'HH:mm:ss'): tecla $($point.Key). Se o jogo nao reagiu, me avise."
+                $lblStatus.Text = "Teste da tecla $($point.Key) as $(Get-Date -Format 'HH:mm:ss') ($script:lastKeyDiag)."
             } else {
                 $lblStatus.Text = "Teste executado as $(Get-Date -Format 'HH:mm:ss') em X=$($point.X), Y=$($point.Y). Se o jogo nao reagiu, me avise."
             }
