@@ -14,15 +14,17 @@ APK=$HERE/../AutoClique-MIR4-Android.apk
 rm -rf "$OUT"
 mkdir -p "$OUT/res" "$OUT/classes" "$OUT/dex"
 
+sed 's|<manifest |<manifest package="com.krush.autoclique" android:versionCode="3" android:versionName="1.0.2" |' \
+  "$HERE/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 "$BT/aapt2" compile --dir "$HERE/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" \
-  --manifest "$HERE/AndroidManifest.xml" "$OUT/res.zip" \
+  --manifest "$OUT/AndroidManifest.xml" "$OUT/res.zip" \
   --java "$OUT/gen" --min-sdk-version 26 --target-sdk-version 34
 
 find "$HERE/src" -name "*.java" > "$OUT/sources.txt"
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -source 8 -target 8 -cp "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
 
-"$BT/d8" --lib "$AJAR" --output "$OUT/dex" $(find "$OUT/classes" -name "*.class")
+"$BT/d8" --min-api 26 --lib "$AJAR" --output "$OUT/dex" $(find "$OUT/classes" -name "*.class")
 
 cd "$OUT/dex" && zip -q "$OUT/unsigned.apk" classes.dex
 "$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
@@ -34,6 +36,6 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=AutoClique MIR4 by KRUSH, O=KRUSH, C=BR"
 fi
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:autoclique \
-  --key-pass pass:autoclique --out "$APK" "$OUT/aligned.apk"
+  --key-pass pass:autoclique --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "$APK" "$OUT/aligned.apk"
 "$BT/apksigner" verify "$APK"
 ls -lh "$APK"

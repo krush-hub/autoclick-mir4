@@ -1,0 +1,39 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.krush.autoclique'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.krush.autoclique'
+        minSdk 26
+        targetSdk 34
+        versionCode 3
+        versionName '1.0.2'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getProperty('user.home') + '/workspace/goals/mir4-autoclicker/hidden_files/autoclique-android.keystore')
+            storePassword 'autoclique'
+            keyAlias 'autoclique'
+            keyPassword 'autoclique'
+        }
+    }
+    buildTypes {
+        release {
+            if (file(System.getProperty('user.home') + '/workspace/goals/mir4-autoclicker/hidden_files/autoclique-android.keystore').exists()) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    sourceSets {
+        main {
+            manifest.srcFile '../AndroidManifest.xml'
+            java.srcDirs = ['../src']
+            res.srcDirs = ['../res']
+        }
+    }
+}

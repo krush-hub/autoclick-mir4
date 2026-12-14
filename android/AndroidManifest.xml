@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.krush.autoclique"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+>
 
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+
 
     <application
         android:label="AutoClique MIR4"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="true">
 
