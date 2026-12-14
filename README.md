@@ -54,13 +54,33 @@ O modo speed e a velocidade escolhida também ficam salvos na macro e na memóri
 
 ## Versão Android (MIR4 mobile)
 
-O `AutoClique-MIR4-Android.apk` é a versão para celular, com as mesmas ideias da versão de PC: pontos em sequência com tempo de espera, modo speed em cliques por segundo, macros salvas e memória da última sessão. O código-fonte fica na pasta `android/` e o `build.sh` compila o APK.
+O `AutoClique-MIR4-Android.apk` é a versão para celular. O código-fonte fica na pasta `android/` e o `build.sh` compila o APK.
 
-Como usar no celular:
+### Como instalar
 
-1. Instale o APK (o Android vai pedir permissão para instalar de fonte desconhecida).
-2. Abra o app e toque em **Ativar acessibilidade** — ligue o **AutoClique MIR4** na lista. É isso que permite ao app tocar na tela por você.
-3. Volte ao app, toque em **Mostrar controles flutuantes** e abra o MIR4.
-4. No painel flutuante, toque em **+ Ponto** e arraste o alvo numerado para onde quer clicar. Repita para vários pontos. Segurar um alvo remove ele.
-5. Ajuste os tempos de espera de cada ponto no app, ou ligue o **modo speed** (1 a 30 cliques por segundo).
-6. No painel flutuante, toque em **Iniciar** para começar e **Parar** para parar na hora. Os alvos somem enquanto roda, para não atrapalhar o clique.
+Baixe pela página de releases do GitHub: https://github.com/krush-hub/autoclick-mir4/releases
+
+O Google Play Protect bloqueia a instalação direta do APK baixado da internet, porque o app usa a acessibilidade para tocar na tela por você. Por isso, na release vai também o **`AutoClique-MIR4-Instalador-PC.zip`**: baixe, extraia a pasta no PC, ative a depuração USB no celular (Configurações > Sobre o telefone > Informações do software > toque 7 vezes em "Número de compilação"; depois Configurações > Opções do desenvolvedor > Depuração USB), conecte o celular no cabo e rode o `Instalar-AutoClique.bat`. Instalando pelo PC, não precisa pausar o Play Protect. O APK avulso também fica na release para quem preferir instalar manualmente.
+
+### Como usar no celular
+
+1. Abra o app e toque em **Ativar acessibilidade** — ligue o **AutoClique MIR4** na lista. É isso que permite ao app tocar na tela por você. O app tem um tutorial passo a passo e uma seção de solução de problemas na tela principal.
+2. Volte ao app, toque em **Mostrar controles flutuantes** e abra o MIR4.
+3. No painel flutuante, toque em **+ Alvo** e arraste o alvo numerado para onde quer clicar. **- Último** remove o último alvo, **Configurações** abre o app e **Fechar** esconde o painel. Segurar um alvo também remove ele.
+4. Toque num alvo (no painel ou no botão **Configurar** da lista no app) para ajustar: tipo de ação (**clique** ou **deslize** de A até o marcador B amarelo), atraso antes de executar (ms ou s), duração do toque e duração do deslize (mínimo 300 ms).
+5. Toque em **Iniciar** para começar e **Parar** para parar na hora. Os alvos somem enquanto roda, para não atrapalhar o clique, e o painel mostra a contagem de cliques.
+
+### Modos e opções
+
+- **Multi alvos**: vários alvos em sequência, cada um com seu atraso, em loop.
+- **Alvo único**: um alvo só, clicando no intervalo que você definir em **ms, segundos ou minutos**.
+- **Modo speed**: 1 a 30 cliques por segundo, ignorando os atrasos.
+- **Quando parar**: rodar sem parar, parar após N ciclos (voltas completas) ou parar após X minutos.
+- **Variação aleatória do intervalo** (opcional, desligada por padrão): soma ou subtrai até esse tanto de segundos de cada espera. Só o tempo varia — o lugar do clique é sempre o mesmo.
+- **Primeiro clique em 3s**: tempo para voltar ao jogo antes de começar.
+- **Manter a tela acesa enquanto roda** (opcional).
+- **Ajustes**: tamanho do alvo e do painel flutuante (pequeno/médio/grande) e valores padrão para alvo novo (tipo, atraso, duração do toque e do deslize).
+
+### Macros no celular
+
+Monte os alvos e opções, digite um nome e toque em **Salvar**. Para usar outra configuração, selecione o nome na lista — carrega na hora. Dá para **renomear**, **excluir**, **exportar para um arquivo JSON** e **importar de um arquivo** (para compartilhar a configuração com outra pessoa ou guardar cópia). Como na versão de PC, o app tem memória da última sessão: ao abrir de novo, volta como estava.

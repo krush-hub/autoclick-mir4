@@ -2,24 +2,34 @@ package com.krush.autoclique;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 public class ClickService extends AccessibilityService {
@@ -33,16 +43,21 @@ public class ClickService extends AccessibilityService {
     private WindowManager.LayoutParams panelParams;
     private TextView statusView;
     private Button startStopBtn;
+    private int builtPanelSize = -1;
 
     private final List<View> markers = new ArrayList<>();
-    private final List<WindowManager.LayoutParams> markerParams = new ArrayList<>();
 
     private Store.State state;
     private boolean running = false;
     private int currentIndex = 0;
     private int cyclesDone = 0;
     private int clickCount = 0;
+    private long deadlineMs = 0;
+    private PowerManager.WakeLock wakeLock;
     private final Runnable tickRunnable = this::tick;
+    private final Runnable deadlineRunnable = () -> {
+        if (running) stopEngine();
+    };
 
     @Override
     protected void onServiceConnected() {
@@ -62,7 +77,7 @@ public class ClickService extends AccessibilityService {
     }
 
     @Override
-    public boolean onUnbind(android.content.Intent intent) {
+    public boolean onUnbind(Intent intent) {
         stopEngine();
         hideOverlay();
         instance = null;
@@ -89,7 +104,15 @@ public class ClickService extends AccessibilityService {
 
     public void showOverlay() {
         state = Store.loadLast(this);
-        if (panel == null) buildPanel();
+        if (panel != null && builtPanelSize != state.panelSize) {
+            int x = panelParams.x;
+            int y = panelParams.y;
+            try { wm.removeView(panel); } catch (Exception ignored) { }
+            panel = null;
+            buildPanel(x, y);
+        } else if (panel == null) {
+            buildPanel(dp(16), dp(80));
+        }
         refreshMarkers();
         updateStatus();
     }
@@ -100,6 +123,7 @@ public class ClickService extends AccessibilityService {
         if (panel != null) {
             try { wm.removeView(panel); } catch (Exception ignored) { }
             panel = null;
+            builtPanelSize = -1;
         }
     }
 
@@ -107,10 +131,18 @@ public class ClickService extends AccessibilityService {
         return panel != null;
     }
 
+    private int panelTextSize() {
+        return state.panelSize == 0 ? 11 : state.panelSize == 2 ? 15 : 13;
+    }
+
+    private int panelButtonHeight() {
+        return dp(state.panelSize == 0 ? 34 : state.panelSize == 2 ? 48 : 40);
+    }
+
     private Button panelButton(String text) {
         Button b = new Button(this);
         b.setText(text);
-        b.setTextSize(13);
+        b.setTextSize(panelTextSize());
         b.setTextColor(Color.WHITE);
         b.setAllCaps(false);
         GradientDrawable bg = new GradientDrawable();
@@ -118,14 +150,15 @@ public class ClickService extends AccessibilityService {
         bg.setCornerRadius(dp(8));
         b.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
+                LinearLayout.LayoutParams.WRAP_CONTENT, panelButtonHeight());
         lp.setMargins(dp(2), dp(2), dp(2), dp(2));
         b.setLayoutParams(lp);
         b.setPadding(dp(8), 0, dp(8), 0);
         return b;
     }
 
-    private void buildPanel() {
+    private void buildPanel(int x, int y) {
+        builtPanelSize = state.panelSize;
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
@@ -137,64 +170,121 @@ public class ClickService extends AccessibilityService {
         TextView title = new TextView(this);
         title.setText("AutoClique MIR4  (arraste para mover)");
         title.setTextColor(0xFF2FD8C8);
-        title.setTextSize(12);
+        title.setTextSize(panelTextSize());
         panel.addView(title);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
 
-        Button addBtn = panelButton("+ Ponto");
+        Button addBtn = panelButton("+ Alvo");
         addBtn.setOnClickListener(v -> addPointAtCenter());
-        row.addView(addBtn);
+        row1.addView(addBtn);
+
+        Button removeLastBtn = panelButton("- Último");
+        removeLastBtn.setOnClickListener(v -> removeLastPoint());
+        row1.addView(removeLastBtn);
 
         startStopBtn = panelButton("Iniciar");
         startStopBtn.setOnClickListener(v -> {
             if (running) stopEngine(); else startEngine();
         });
-        row.addView(startStopBtn);
+        row1.addView(startStopBtn);
+        panel.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button configBtn = panelButton("Configurações");
+        configBtn.setOnClickListener(v -> {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        });
+        row2.addView(configBtn);
 
         Button closeBtn = panelButton("Fechar");
         closeBtn.setOnClickListener(v -> hideOverlay());
-        row.addView(closeBtn);
-
-        panel.addView(row);
+        row2.addView(closeBtn);
+        panel.addView(row2);
 
         statusView = new TextView(this);
         statusView.setTextColor(Color.WHITE);
-        statusView.setTextSize(12);
+        statusView.setTextSize(panelTextSize());
         panel.addView(statusView);
 
         panelParams = overlayParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                dp(16), dp(80));
+                x, y);
         wm.addView(panel, panelParams);
         makeDraggable(panel, panelParams, null);
+    }
+
+    private String modeLabel() {
+        return state.mode == Store.MODE_SINGLE ? "Alvo único" : "Multi alvos";
     }
 
     private void updateStatus() {
         if (statusView == null) return;
         if (running) {
-            statusView.setText(state.speed
-                    ? "Speed: " + state.cps + " cliques/s - total " + clickCount
-                    : "Rodando - cliques: " + clickCount);
+            String extra = "";
+            if (state.stopMode == Store.STOP_CYCLES) {
+                extra = " - ciclo " + Math.min(cyclesDone + 1, state.stopCycles) + "/" + state.stopCycles;
+            } else if (state.stopMode == Store.STOP_MINUTES && deadlineMs > 0) {
+                long left = Math.max(0, (deadlineMs - System.currentTimeMillis()) / 1000);
+                extra = " - faltam " + (left / 60) + "min" + String.format(Locale.US, "%02d", left % 60) + "s";
+            }
+            statusView.setText(modeLabel() + (state.speed
+                    ? " - speed " + state.cps + " cliques/s - total " + clickCount
+                    : " - rodando - cliques: " + clickCount) + extra);
+        } else if (state.mode == Store.MODE_SINGLE) {
+            statusView.setText(modeLabel() + ": " + (state.points.isEmpty() ? "nenhum alvo" : "1 alvo")
+                    + ", intervalo " + intervalLabel()
+                    + ". Toque no alvo para configurar; segure para remover.");
         } else {
-            statusView.setText(state.points.size() + " ponto(s). Arraste os alvos; segure um alvo para remover.");
+            statusView.setText(modeLabel() + ": " + state.points.size()
+                    + " alvo(s). Toque num alvo para configurar; segure para remover.");
         }
         if (startStopBtn != null) startStopBtn.setText(running ? "Parar" : "Iniciar");
     }
 
+    private String intervalLabel() {
+        String unit = state.singleIntervalUnit == Store.UNIT_MS ? "ms"
+                : state.singleIntervalUnit == Store.UNIT_MINUTES ? "min" : "s";
+        double v = state.singleInterval;
+        String num = v == Math.floor(v) ? String.valueOf((long) v)
+                : String.format(Locale.US, "%.2f", v);
+        return num + unit;
+    }
+
     public void addPointAtCenter() {
+        if (running) return;
         state = Store.loadLast(this);
+        if (state.mode == Store.MODE_SINGLE && !state.points.isEmpty()) {
+            Toast.makeText(this, "Modo alvo único: já existe um alvo. Arraste ele para o lugar do clique.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         int w = getResources().getDisplayMetrics().widthPixels;
         int h = getResources().getDisplayMetrics().heightPixels;
-        double wait = state.points.isEmpty() ? 5
-                : state.points.get(state.points.size() - 1).waitSeconds;
-        state.points.add(new Store.Point(w / 2, h / 2, wait));
+        state.points.add(Store.newPoint(state, w / 2, h / 2));
         Store.saveLast(this, state);
         refreshMarkers();
         updateStatus();
-        Toast.makeText(this, "Ponto " + state.points.size() + " adicionado. Arraste o alvo para o lugar do clique.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Alvo " + state.points.size() + " adicionado. Arraste para o lugar certo; toque nele para configurar.", Toast.LENGTH_SHORT).show();
+    }
+
+    public void removeLastPoint() {
+        if (running) return;
+        state = Store.loadLast(this);
+        if (state.points.isEmpty()) {
+            Toast.makeText(this, "Nenhum alvo para remover.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        state.points.remove(state.points.size() - 1);
+        Store.saveLast(this, state);
+        refreshMarkers();
+        updateStatus();
+        Toast.makeText(this, "Último alvo removido.", Toast.LENGTH_SHORT).show();
     }
 
     private void removeMarkers() {
@@ -202,37 +292,49 @@ public class ClickService extends AccessibilityService {
             try { wm.removeView(m); } catch (Exception ignored) { }
         }
         markers.clear();
-        markerParams.clear();
+    }
+
+    private int markerSize() {
+        return dp(state.targetSize == 0 ? 44 : state.targetSize == 2 ? 72 : 56);
+    }
+
+    private TextView buildMarker(String text, int color, int size) {
+        TextView marker = new TextView(this);
+        marker.setText(text);
+        marker.setTextColor(Color.WHITE);
+        marker.setTextSize(state.targetSize == 0 ? 14 : state.targetSize == 2 ? 22 : 18);
+        marker.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(color);
+        bg.setStroke(dp(2), Color.WHITE);
+        marker.setBackground(bg);
+        return marker;
     }
 
     private void refreshMarkers() {
         removeMarkers();
         if (running) return;
-        int size = dp(56);
-        for (int i = 0; i < state.points.size(); i++) {
+        int size = markerSize();
+        int count = state.mode == Store.MODE_SINGLE
+                ? Math.min(1, state.points.size())
+                : state.points.size();
+        for (int i = 0; i < count; i++) {
             final int index = i;
             Store.Point p = state.points.get(i);
-            TextView marker = new TextView(this);
-            marker.setText(String.valueOf(i + 1));
-            marker.setTextColor(Color.WHITE);
-            marker.setTextSize(18);
-            marker.setGravity(Gravity.CENTER);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(0xAA2FD8C8);
-            bg.setStroke(dp(2), Color.WHITE);
-            marker.setBackground(bg);
 
+            TextView marker = buildMarker(String.valueOf(i + 1), 0xAA2FD8C8, size);
             WindowManager.LayoutParams params = overlayParams(size, size, p.x - size / 2, p.y - size / 2);
             wm.addView(marker, params);
             markers.add(marker);
-            markerParams.add(params);
             makeDraggable(marker, params, () -> {
-                // fim do arrasto: salva a nova posicao (centro do alvo)
                 Store.Point pt = state.points.get(index);
                 pt.x = params.x + size / 2;
                 pt.y = params.y + size / 2;
                 Store.saveLast(this, state);
+            });
+            marker.setOnClickListener(v -> {
+                if (!running) showPointConfig(index);
             });
             marker.setOnLongClickListener(v -> {
                 if (running) return true;
@@ -240,10 +342,140 @@ public class ClickService extends AccessibilityService {
                 Store.saveLast(this, state);
                 refreshMarkers();
                 updateStatus();
-                Toast.makeText(this, "Ponto removido.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Alvo removido.", Toast.LENGTH_SHORT).show();
                 return true;
             });
+
+            if (p.type == Store.TYPE_SWIPE) {
+                TextView endMarker = buildMarker((i + 1) + "B", 0xAAFFD166, size);
+                WindowManager.LayoutParams endParams = overlayParams(
+                        size, size, p.endX - size / 2, p.endY - size / 2);
+                wm.addView(endMarker, endParams);
+                markers.add(endMarker);
+                makeDraggable(endMarker, endParams, () -> {
+                    Store.Point pt = state.points.get(index);
+                    pt.endX = endParams.x + size / 2;
+                    pt.endY = endParams.y + size / 2;
+                    Store.saveLast(this, state);
+                });
+                endMarker.setOnClickListener(v -> {
+                    if (!running) showPointConfig(index);
+                });
+            }
         }
+    }
+
+    // ---------- Configuracao de um alvo (tocando nele) ----------
+
+    private EditText dialogInput(String value, boolean decimal) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER
+                | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+        e.setSelectAllOnFocus(true);
+        return e;
+    }
+
+    private TextView dialogLabel(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setPadding(0, dp(10), 0, dp(2));
+        return t;
+    }
+
+    public void showPointConfig(final int index) {
+        state = Store.loadLast(this);
+        if (index < 0 || index >= state.points.size()) return;
+        final Store.Point p = state.points.get(index);
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        form.addView(dialogLabel("Tipo de ação:"));
+        final Spinner typeSpinner = new Spinner(this);
+        typeSpinner.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Clique", "Deslize (arrastar de A até B)"}));
+        typeSpinner.setSelection(p.type);
+        form.addView(typeSpinner);
+
+        form.addView(dialogLabel("Atraso antes de executar:"));
+        LinearLayout delayRow = new LinearLayout(this);
+        delayRow.setOrientation(LinearLayout.HORIZONTAL);
+        boolean delayInMs = p.waitSeconds < 1;
+        final EditText delayInput = dialogInput(
+                delayInMs ? String.valueOf((long) (p.waitSeconds * 1000))
+                        : trimNumber(p.waitSeconds), true);
+        delayInput.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        delayRow.addView(delayInput);
+        final Spinner delayUnit = new Spinner(this);
+        delayUnit.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"ms", "s"}));
+        delayUnit.setSelection(delayInMs ? 0 : 1);
+        delayRow.addView(delayUnit);
+        form.addView(delayRow);
+
+        form.addView(dialogLabel("Duração do toque (ms):"));
+        final EditText touchInput = dialogInput(String.valueOf(p.touchMs), false);
+        form.addView(touchInput);
+
+        form.addView(dialogLabel("Duração do deslize (ms, mínimo 300):"));
+        final EditText swipeInput = dialogInput(String.valueOf(p.swipeMs), false);
+        form.addView(swipeInput);
+
+        TextView hint = dialogLabel("No deslize, o alvo numerado é o começo (A) e o marcador B amarelo é o fim. Arraste os dois para onde quiser.");
+        hint.setTextSize(12);
+        form.addView(hint);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Configurar alvo " + (index + 1))
+                .setView(scroll)
+                .setPositiveButton("Salvar", (d, w) -> {
+                    try {
+                        double delay = Double.parseDouble(delayInput.getText().toString());
+                        p.waitSeconds = delayUnit.getSelectedItemPosition() == 0
+                                ? Math.max(0, delay / 1000.0)
+                                : Math.max(0, delay);
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        p.touchMs = Math.max(10, Integer.parseInt(touchInput.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        p.swipeMs = Math.max(300, Integer.parseInt(swipeInput.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
+                    p.type = typeSpinner.getSelectedItemPosition() == Store.TYPE_SWIPE
+                            ? Store.TYPE_SWIPE : Store.TYPE_CLICK;
+                    Store.saveLast(this, state);
+                    refreshMarkers();
+                    updateStatus();
+                    Toast.makeText(this, "Alvo " + (index + 1) + " salvo.", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Excluir alvo", (d, w) -> {
+                    state.points.remove(index);
+                    Store.saveLast(this, state);
+                    refreshMarkers();
+                    updateStatus();
+                })
+                .setNegativeButton("Cancelar", null)
+                .create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+        }
+        dialog.show();
+    }
+
+    private String trimNumber(double v) {
+        if (v == Math.floor(v)) return String.valueOf((long) v);
+        return String.format(Locale.US, "%.2f", v);
     }
 
     private void makeDraggable(View view, WindowManager.LayoutParams params, Runnable onDrop) {
@@ -283,20 +515,35 @@ public class ClickService extends AccessibilityService {
 
     // ---------- Motor de cliques ----------
 
+    private int effectiveCount() {
+        return state.mode == Store.MODE_SINGLE
+                ? Math.min(1, state.points.size())
+                : state.points.size();
+    }
+
     public void startEngine() {
         state = Store.loadLast(this);
         if (state.points.isEmpty()) {
-            Toast.makeText(this, "Nenhum ponto salvo. Toque em + Ponto e arraste o alvo.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Nenhum alvo salvo. Toque em + Alvo e arraste o alvo.", Toast.LENGTH_LONG).show();
             return;
         }
         running = true;
         currentIndex = 0;
         cyclesDone = 0;
+        clickCount = 0;
+        deadlineMs = 0;
         removeMarkers();
+        acquireWakeLock();
+        if (state.stopMode == Store.STOP_MINUTES && state.stopMinutes > 0) {
+            long totalMs = (long) (state.stopMinutes * 60000);
+            deadlineMs = System.currentTimeMillis() + totalMs;
+            handler.postDelayed(deadlineRunnable, totalMs);
+        }
         updateStatus();
         long firstDelay;
         if (state.firstFast) firstDelay = 3000;
         else if (state.speed) firstDelay = 500;
+        else if (state.mode == Store.MODE_SINGLE) firstDelay = 500;
         else firstDelay = waitMillis(state.points.get(0));
         handler.postDelayed(tickRunnable, firstDelay);
     }
@@ -304,7 +551,10 @@ public class ClickService extends AccessibilityService {
     public void stopEngine() {
         boolean wasRunning = running;
         running = false;
+        deadlineMs = 0;
         handler.removeCallbacks(tickRunnable);
+        handler.removeCallbacks(deadlineRunnable);
+        releaseWakeLock();
         if (panel != null) {
             refreshMarkers();
             updateStatus();
@@ -318,25 +568,71 @@ public class ClickService extends AccessibilityService {
         return running;
     }
 
-    private long waitMillis(Store.Point p) {
-        double wait = p.waitSeconds;
-        if (state.variation > 0) {
-            wait += (random.nextDouble() * 2 * state.variation) - state.variation;
-            if (wait < 0.2) wait = 0.2;
+    private void acquireWakeLock() {
+        if (!state.keepAwake) return;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            wakeLock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE,
+                    "autoclique:rodando");
+            long timeout = state.stopMode == Store.STOP_MINUTES && state.stopMinutes > 0
+                    ? (long) (state.stopMinutes * 60000) + 60000
+                    : 12L * 60 * 60 * 1000;
+            wakeLock.acquire(timeout);
+        } catch (Exception ignored) {
+            wakeLock = null;
         }
-        return (long) (wait * 1000);
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignored) {
+        }
+        wakeLock = null;
+    }
+
+    private long applyVariation(long baseMs, long minMs) {
+        if (!state.variationEnabled || state.variation <= 0) return baseMs;
+        double deltaMs = (random.nextDouble() * 2 - 1) * state.variation * 1000;
+        return Math.max(minMs, baseMs + (long) deltaMs);
+    }
+
+    private long waitMillis(Store.Point p) {
+        return applyVariation((long) (p.waitSeconds * 1000), 200);
+    }
+
+    private long nextDelayMillis(Store.Point next) {
+        if (state.speed) {
+            return Math.max(33, 1000 / Math.max(1, state.cps));
+        }
+        if (state.mode == Store.MODE_SINGLE) {
+            return applyVariation(state.singleIntervalMs(), 40);
+        }
+        return waitMillis(next);
     }
 
     private void tick() {
         if (!running) return;
+        if (deadlineMs > 0 && System.currentTimeMillis() >= deadlineMs) {
+            stopEngine();
+            return;
+        }
+        int count = effectiveCount();
+        if (count == 0) {
+            stopEngine();
+            return;
+        }
+        if (currentIndex >= count) currentIndex = 0;
         Store.Point p = state.points.get(currentIndex);
-        tap(p.x, p.y, state.speed ? 20 : 60);
+        long gestureMs = execute(p);
         clickCount++;
 
-        boolean isLast = currentIndex == state.points.size() - 1;
+        boolean isLast = currentIndex == count - 1;
         if (isLast) {
             cyclesDone++;
-            if (state.repeats > 0 && cyclesDone >= state.repeats) {
+            if (state.stopMode == Store.STOP_CYCLES
+                    && state.stopCycles > 0 && cyclesDone >= state.stopCycles) {
                 stopEngine();
                 return;
             }
@@ -345,18 +641,27 @@ public class ClickService extends AccessibilityService {
             currentIndex++;
         }
         updateStatus();
-        long delay = state.speed
-                ? Math.max(33, 1000 / Math.max(1, state.cps))
-                : waitMillis(state.points.get(currentIndex));
+        long delay = nextDelayMillis(state.points.get(currentIndex));
+        // Espera o gesto terminar antes de contar o proximo atraso (sem sobrepor).
+        if (!state.speed) delay += gestureMs;
         handler.postDelayed(tickRunnable, delay);
     }
 
-    private void tap(int x, int y, long durationMs) {
+    /** Executa o alvo e retorna a duracao do gesto em ms. */
+    private long execute(Store.Point p) {
         Path path = new Path();
-        path.moveTo(x, y);
+        path.moveTo(p.x, p.y);
+        long duration;
+        if (p.type == Store.TYPE_SWIPE) {
+            path.lineTo(p.endX, p.endY);
+            duration = Math.max(300, p.swipeMs);
+        } else {
+            duration = state.speed ? 20 : Math.max(10, p.touchMs);
+        }
         GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, durationMs))
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, duration))
                 .build();
         dispatchGesture(gesture, null, null);
+        return duration;
     }
 }
