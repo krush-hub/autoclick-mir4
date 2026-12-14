@@ -168,7 +168,7 @@ public class ClickService extends AccessibilityService {
         panel.setPadding(dp(6), dp(4), dp(6), dp(4));
 
         TextView title = new TextView(this);
-        title.setText("AutoClique MIR4  (arraste para mover)");
+        title.setText("AutoClick by KRUSH  (arraste para mover)");
         title.setTextColor(0xFF2FD8C8);
         title.setTextSize(panelTextSize());
         panel.addView(title);

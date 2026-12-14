@@ -64,7 +64,7 @@ O Google Play Protect bloqueia a instalação direta do APK baixado da internet,
 
 ### Como usar no celular
 
-1. Abra o app e toque em **Ativar acessibilidade** — ligue o **AutoClique MIR4** na lista. É isso que permite ao app tocar na tela por você. O app tem um tutorial passo a passo e uma seção de solução de problemas na tela principal.
+1. Abra o app e toque em **Ativar acessibilidade** — ligue o **AutoClick by KRUSH** na lista. É isso que permite ao app tocar na tela por você. O app tem um tutorial passo a passo e uma seção de solução de problemas na tela principal.
 2. Volte ao app, toque em **Mostrar controles flutuantes** e abra o MIR4.
 3. No painel flutuante, toque em **+ Alvo** e arraste o alvo numerado para onde quer clicar. **- Último** remove o último alvo, **Configurações** abre o app e **Fechar** esconde o painel. Segurar um alvo também remove ele.
 4. Toque num alvo (no painel ou no botão **Configurar** da lista no app) para ajustar: tipo de ação (**clique** ou **deslize** de A até o marcador B amarelo), atraso antes de executar (ms ou s), duração do toque e duração do deslize (mínimo 300 ms).

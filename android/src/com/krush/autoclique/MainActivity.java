@@ -142,8 +142,8 @@ public class MainActivity extends Activity {
         root.setPadding(dp(16), dp(16), dp(16), dp(24));
         scroll.addView(root);
 
-        root.addView(label("AutoClique MIR4 by KRUSH", 22, 0xFF2FD8C8));
-        root.addView(label("1. Ative a acessibilidade do AutoClique (botão abaixo).\n"
+        root.addView(label("AutoClick by KRUSH", 22, 0xFF2FD8C8));
+        root.addView(label("1. Ative a acessibilidade do AutoClick by KRUSH (botão abaixo).\n"
                 + "2. Mostre os controles flutuantes e abra o MIR4.\n"
                 + "3. Toque em + Alvo e arraste o alvo para onde quer clicar.\n"
                 + "4. Toque num alvo para configurar ele (clique ou deslize, atrasos).\n"
@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
         Button overlayBtn = button("Mostrar / esconder controles flutuantes");
         overlayBtn.setOnClickListener(v -> {
             if (ClickService.instance == null) {
-                Toast.makeText(this, "Ative a acessibilidade do AutoClique primeiro.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Ative a acessibilidade do AutoClick by KRUSH primeiro.", Toast.LENGTH_LONG).show();
                 return;
             }
             if (ClickService.instance.isOverlayShowing()) {
@@ -361,10 +361,10 @@ public class MainActivity extends Activity {
         // ---------- Tutorial ----------
         root.addView(label("Tutorial: ativar a acessibilidade", 16, 0xFF2FD8C8));
         root.addView(label(
-                "É a acessibilidade que permite ao AutoClique tocar na tela por você, "
+                "É a acessibilidade que permite ao AutoClick by KRUSH tocar na tela por você, "
                 + "por cima do jogo. Sem ela, o app não consegue clicar.\n\n"
                 + "1. Toque no botão \"Ativar acessibilidade\" aqui em cima.\n"
-                + "2. Na lista que abrir, procure \"AutoClique MIR4\" (pode estar dentro de "
+                + "2. Na lista que abrir, procure \"AutoClick by KRUSH\" (pode estar dentro de "
                 + "\"Apps instalados\" ou \"Serviços instalados\", dependendo do celular).\n"
                 + "3. Toque nele e ligue a chave. Se o Android mostrar um aviso explicando "
                 + "o que o serviço pode fazer, confirme em \"Permitir\".\n"
@@ -372,7 +372,7 @@ public class MainActivity extends Activity {
                 + "5. Toque em \"Mostrar controles flutuantes\", abra o MIR4 e monte os alvos "
                 + "com o botão + Alvo do painel.\n\n"
                 + "Se a chave estiver travada com o aviso de \"configuração restrita\", abra "
-                + "Configurações > Apps > AutoClique MIR4, toque nos três pontinhos no canto "
+                + "Configurações > Apps > AutoClick by KRUSH, toque nos três pontinhos no canto "
                 + "superior e escolha \"Permitir configurações restritas\". Depois volte e "
                 + "ligue a acessibilidade.", 14, Color.WHITE));
 
@@ -389,12 +389,12 @@ public class MainActivity extends Activity {
                 + "para configurar).\n\n"
                 + "• Parou sozinho: confira a condição de parada nas Opções (ciclos ou "
                 + "minutos) e se a bateria do celular não está encerrando o app em segundo "
-                + "plano. Nas configurações de bateria do celular, deixe o AutoClique como "
+                + "plano. Nas configurações de bateria do celular, deixe o AutoClick by KRUSH como "
                 + "\"sem restrições\" se isso acontecer.\n\n"
                 + "• A tela apagou rodando: ligue \"Manter a tela acesa enquanto roda\" nas Opções.\n\n"
                 + "• Os alvos ficaram no lugar errado: eles são posições fixas da tela. Se "
                 + "girar o celular ou mudar a resolução, arraste os alvos de novo.\n\n"
-                + "• Nada resolveu: desligue e ligue a acessibilidade do AutoClique de novo; "
+                + "• Nada resolveu: desligue e ligue a acessibilidade do AutoClick by KRUSH de novo; "
                 + "se ainda assim não funcionar, reinicie o celular.", 14, Color.WHITE));
 
         root.addView(label("Automação pode violar as regras do jogo e gerar punição na conta. Use por sua conta e risco.", 12, 0xFF8AA5C4));
@@ -494,7 +494,7 @@ public class MainActivity extends Activity {
                     syncOverlay();
                     Toast.makeText(this, "Configuração '" + state.macroName + "' importada.", Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(this, "Arquivo inválido: não é uma configuração do AutoClique.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Arquivo inválido: não é uma configuração do AutoClick by KRUSH.", Toast.LENGTH_LONG).show();
                 }
             } catch (Exception e) {
                 Toast.makeText(this, "Não foi possível importar.", Toast.LENGTH_LONG).show();
@@ -595,7 +595,7 @@ public class MainActivity extends Activity {
         loading = true;
         statusView.setText(accessibilityEnabled()
                 ? "Acessibilidade ativada. Pronto para mostrar os controles."
-                : "Acessibilidade ainda não ativada: toque no botão abaixo e ligue o AutoClique MIR4.");
+                : "Acessibilidade ainda não ativada: toque no botão abaixo e ligue o AutoClick by KRUSH.");
         macroNameInput.setText(state.macroName);
         modeGroup.check(state.mode == Store.MODE_SINGLE
                 ? modeSingleRadio.getId() : modeMultiRadio.getId());
