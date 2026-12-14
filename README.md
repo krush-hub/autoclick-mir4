@@ -51,3 +51,16 @@ O modo speed e a velocidade escolhida também ficam salvos na macro e na memóri
 - A janela mostra quantos cliques já foram executados e a hora do último.
 
 > ⚠️ Automação pode violar as regras do jogo e gerar punição na conta. Use por sua conta e risco.
+
+## Versão Android (MIR4 mobile)
+
+O `AutoClique-MIR4-Android.apk` é a versão para celular, com as mesmas ideias da versão de PC: pontos em sequência com tempo de espera, modo speed em cliques por segundo, macros salvas e memória da última sessão. O código-fonte fica na pasta `android/` e o `build.sh` compila o APK.
+
+Como usar no celular:
+
+1. Instale o APK (o Android vai pedir permissão para instalar de fonte desconhecida).
+2. Abra o app e toque em **Ativar acessibilidade** — ligue o **AutoClique MIR4** na lista. É isso que permite ao app tocar na tela por você.
+3. Volte ao app, toque em **Mostrar controles flutuantes** e abra o MIR4.
+4. No painel flutuante, toque em **+ Ponto** e arraste o alvo numerado para onde quer clicar. Repita para vários pontos. Segurar um alvo remove ele.
+5. Ajuste os tempos de espera de cada ponto no app, ou ligue o **modo speed** (1 a 30 cliques por segundo).
+6. No painel flutuante, toque em **Iniciar** para começar e **Parar** para parar na hora. Os alvos somem enquanto roda, para não atrapalhar o clique.
