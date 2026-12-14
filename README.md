@@ -68,9 +68,9 @@ A tela principal é simples (tema black/noturno): um card para cada modo e o car
 
 1. Toque em **Habilitar** no modo que quiser usar. Na primeira vez, o app guia a ativação da acessibilidade — ligue o **AutoClick by KRUSH** na lista. É isso que permite ao app tocar na tela por você.
 2. Com o painel flutuante ligado, abra o MIR4. **Desabilitar** esconde o painel.
-3. No painel flutuante, toque em **+ Alvo** e arraste o alvo numerado para onde quer clicar. **- Último** remove o último alvo, **Configurações** abre o app e **Fechar** esconde o painel. Segurar um alvo também remove ele.
+3. O painel flutuante é uma barrinha compacta só de ícones (arraste pelo **⠿**): **⊕** adiciona alvo, **⊖** remove o último, **▶/■** inicia/para, **⚙** abre o app e **✕** esconde o painel. Segurar um ícone mostra o nome da função; segurar um alvo remove ele.
 4. Toque num alvo (no painel ou na lista de alvos das configurações do modo multi) para ajustar: tipo de ação (**clique** ou **deslize** de A até o marcador B amarelo), atraso antes de executar (ms ou s), duração do toque e duração do deslize (mínimo 300 ms).
-5. Toque em **Iniciar** para começar e **Parar** para parar na hora. Os alvos somem enquanto roda, para não atrapalhar o clique, e o painel mostra a contagem de cliques.
+5. Toque em **▶** para começar e **■** para parar na hora. Os alvos somem enquanto roda, para não atrapalhar o clique, e o painel mostra só a contagem de cliques ao lado do ■.
 
 ### Modos e opções
 

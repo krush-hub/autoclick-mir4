@@ -19,7 +19,6 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -41,8 +40,8 @@ public class ClickService extends AccessibilityService {
 
     private LinearLayout panel;
     private WindowManager.LayoutParams panelParams;
-    private TextView statusView;
-    private Button startStopBtn;
+    private TextView counterView;
+    private TextView startStopIcon;
     private int builtPanelSize = -1;
 
     private final List<View> markers = new ArrayList<>();
@@ -131,130 +130,157 @@ public class ClickService extends AccessibilityService {
         return panel != null;
     }
 
-    private int panelTextSize() {
-        return state.panelSize == 0 ? 11 : state.panelSize == 2 ? 15 : 13;
+    private int iconBoxSize() {
+        return dp(state.panelSize == 0 ? 36 : state.panelSize == 2 ? 50 : 42);
     }
 
-    private int panelButtonHeight() {
-        return dp(state.panelSize == 0 ? 34 : state.panelSize == 2 ? 48 : 40);
+    private float iconTextSize() {
+        return state.panelSize == 0 ? 17 : state.panelSize == 2 ? 24 : 20;
     }
 
-    private Button panelButton(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setTextSize(panelTextSize());
-        b.setTextColor(Color.WHITE);
-        b.setAllCaps(false);
+    private GradientDrawable pillBg(int color, int strokeColor) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF1B3A5C);
-        bg.setCornerRadius(dp(8));
-        b.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, panelButtonHeight());
-        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
-        b.setLayoutParams(lp);
-        b.setPadding(dp(8), 0, dp(8), 0);
-        return b;
+        bg.setColor(color);
+        bg.setCornerRadius(dp(999));
+        if (strokeColor != 0) bg.setStroke(Math.max(1, dp(1)), strokeColor);
+        return bg;
+    }
+
+    /** Icone tocavel da barra compacta: simbolo grande, sem texto. */
+    private TextView panelIcon(String glyph, int color, String hint, Runnable action) {
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextColor(color);
+        icon.setTextSize(iconTextSize());
+        icon.setGravity(Gravity.CENTER);
+        icon.setContentDescription(hint);
+        int box = iconBoxSize();
+        icon.setLayoutParams(new LinearLayout.LayoutParams(box, box));
+        icon.setOnClickListener(v -> {
+            v.performHapticFeedback(1); // VIRTUAL_KEY
+            action.run();
+        });
+        icon.setOnLongClickListener(v -> {
+            Toast.makeText(this, hint, Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        return icon;
     }
 
     private void buildPanel(int x, int y) {
         builtPanelSize = state.panelSize;
         panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xE610243E);
-        bg.setCornerRadius(dp(12));
-        panel.setBackground(bg);
-        panel.setPadding(dp(6), dp(4), dp(6), dp(4));
+        panel.setOrientation(LinearLayout.HORIZONTAL);
+        panel.setGravity(Gravity.CENTER_VERTICAL);
+        panel.setBackground(pillBg(0xD9141414, 0xFF2FD8C8));
+        panel.setPadding(dp(4), dp(3), dp(4), dp(3));
 
-        TextView title = new TextView(this);
-        title.setText("AutoClick by KRUSH  (arraste para mover)");
-        title.setTextColor(0xFF2FD8C8);
-        title.setTextSize(panelTextSize());
-        panel.addView(title);
+        TextView dragIcon = new TextView(this);
+        dragIcon.setText("⠿");
+        dragIcon.setTextColor(0xFF9E9E9E);
+        dragIcon.setTextSize(iconTextSize());
+        dragIcon.setGravity(Gravity.CENTER);
+        dragIcon.setContentDescription("Arraste para mover");
+        int box = iconBoxSize();
+        dragIcon.setLayoutParams(new LinearLayout.LayoutParams(dp(26), box));
+        panel.addView(dragIcon);
 
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(panelIcon("⊕", Color.WHITE, "Adicionar alvo", this::addPointAtCenter));
+        panel.addView(panelIcon("⊖", Color.WHITE, "Remover último", this::removeLastPoint));
 
-        Button addBtn = panelButton("+ Alvo");
-        addBtn.setOnClickListener(v -> addPointAtCenter());
-        row1.addView(addBtn);
-
-        Button removeLastBtn = panelButton("- Último");
-        removeLastBtn.setOnClickListener(v -> removeLastPoint());
-        row1.addView(removeLastBtn);
-
-        startStopBtn = panelButton("Iniciar");
-        startStopBtn.setOnClickListener(v -> {
+        startStopIcon = panelIcon("▶", 0xFF2FD8C8, "Iniciar/Parar", () -> {
             if (running) stopEngine(); else startEngine();
         });
-        row1.addView(startStopBtn);
-        panel.addView(row1);
+        panel.addView(startStopIcon);
 
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
+        counterView = new TextView(this);
+        counterView.setTextColor(0xFF2FD8C8);
+        counterView.setTextSize(12);
+        counterView.setGravity(Gravity.CENTER);
+        counterView.setPadding(dp(2), 0, dp(4), 0);
+        counterView.setVisibility(View.GONE);
+        panel.addView(counterView);
 
-        Button configBtn = panelButton("Configurações");
-        configBtn.setOnClickListener(v -> {
+        panel.addView(panelIcon("⚙", Color.WHITE, "Configurações", () -> {
             Intent i = new Intent(this, MainActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
-        });
-        row2.addView(configBtn);
-
-        Button closeBtn = panelButton("Fechar");
-        closeBtn.setOnClickListener(v -> hideOverlay());
-        row2.addView(closeBtn);
-        panel.addView(row2);
-
-        statusView = new TextView(this);
-        statusView.setTextColor(Color.WHITE);
-        statusView.setTextSize(panelTextSize());
-        panel.addView(statusView);
+        }));
+        panel.addView(panelIcon("✕", 0xFFBDBDBD, "Fechar painel", this::hideOverlay));
 
         panelParams = overlayParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 x, y);
         wm.addView(panel, panelParams);
-        makeDraggable(panel, panelParams, null);
+        makePanelDraggable(dragIcon);
+        makePanelDraggable(panel);
+        panel.post(this::clampPanelToScreen);
     }
 
-    private String modeLabel() {
-        return state.mode == Store.MODE_SINGLE ? "Alvo único" : "Multi alvos";
-    }
+    /** Arrastar a barra (pelo icone ⠿ ou pelo fundo), sem sair da tela. */
+    private void makePanelDraggable(View view) {
+        view.setOnTouchListener(new View.OnTouchListener() {
+            private int startX, startY;
+            private float touchX, touchY;
+            private long downAt;
+            private boolean moved;
 
-    private void updateStatus() {
-        if (statusView == null) return;
-        if (running) {
-            String extra = "";
-            if (state.stopMode == Store.STOP_CYCLES) {
-                extra = " - ciclo " + Math.min(cyclesDone + 1, state.stopCycles) + "/" + state.stopCycles;
-            } else if (state.stopMode == Store.STOP_MINUTES && deadlineMs > 0) {
-                long left = Math.max(0, (deadlineMs - System.currentTimeMillis()) / 1000);
-                extra = " - faltam " + (left / 60) + "min" + String.format(Locale.US, "%02d", left % 60) + "s";
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = panelParams.x;
+                        startY = panelParams.y;
+                        touchX = e.getRawX();
+                        touchY = e.getRawY();
+                        downAt = System.currentTimeMillis();
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        int dx = (int) (e.getRawX() - touchX);
+                        int dy = (int) (e.getRawY() - touchY);
+                        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
+                        if (moved) {
+                            panelParams.x = startX + dx;
+                            panelParams.y = startY + dy;
+                            clampPanelToScreen();
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!moved && System.currentTimeMillis() - downAt > 450) {
+                            Toast.makeText(ClickService.this,
+                                    "Arraste para mover", Toast.LENGTH_SHORT).show();
+                        }
+                        return true;
+                }
+                return false;
             }
-            statusView.setText(modeLabel() + (state.speed
-                    ? " - speed " + state.cps + " cliques/s - total " + clickCount
-                    : " - rodando - cliques: " + clickCount) + extra);
-        } else if (state.mode == Store.MODE_SINGLE) {
-            statusView.setText(modeLabel() + ": " + (state.points.isEmpty() ? "nenhum alvo" : "1 alvo")
-                    + ", intervalo " + intervalLabel()
-                    + ". Toque no alvo para configurar; segure para remover.");
-        } else {
-            statusView.setText(modeLabel() + ": " + state.points.size()
-                    + " alvo(s). Toque num alvo para configurar; segure para remover.");
-        }
-        if (startStopBtn != null) startStopBtn.setText(running ? "Parar" : "Iniciar");
+        });
     }
 
-    private String intervalLabel() {
-        String unit = state.singleIntervalUnit == Store.UNIT_MS ? "ms"
-                : state.singleIntervalUnit == Store.UNIT_MINUTES ? "min" : "s";
-        double v = state.singleInterval;
-        String num = v == Math.floor(v) ? String.valueOf((long) v)
-                : String.format(Locale.US, "%.2f", v);
-        return num + unit;
+    private void clampPanelToScreen() {
+        if (panel == null || panelParams == null) return;
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int w = panel.getWidth() > 0 ? panel.getWidth() : dp(260);
+        int h = panel.getHeight() > 0 ? panel.getHeight() : iconBoxSize();
+        panelParams.x = Math.max(0, Math.min(panelParams.x, Math.max(0, screenW - w)));
+        panelParams.y = Math.max(0, Math.min(panelParams.y, Math.max(0, screenH - h)));
+        try { wm.updateViewLayout(panel, panelParams); } catch (Exception ignored) { }
+    }
+
+    /** Estado sem texto longo: ▶ teal parado; ■ em destaque + contador rodando. */
+    private void updateStatus() {
+        if (startStopIcon != null) {
+            startStopIcon.setText(running ? "■" : "▶");
+            startStopIcon.setTextColor(running ? Color.WHITE : 0xFF2FD8C8);
+            startStopIcon.setBackground(running ? pillBg(0xFFE5484D, 0) : null);
+        }
+        if (counterView != null) {
+            counterView.setVisibility(running ? View.VISIBLE : View.GONE);
+            if (running) counterView.setText(String.valueOf(clickCount));
+        }
     }
 
     public void addPointAtCenter() {
@@ -524,7 +550,7 @@ public class ClickService extends AccessibilityService {
     public void startEngine() {
         state = Store.loadLast(this);
         if (state.points.isEmpty()) {
-            Toast.makeText(this, "Nenhum alvo salvo. Toque em + Alvo e arraste o alvo.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Nenhum alvo salvo. Toque em ⊕ e arraste o alvo.", Toast.LENGTH_LONG).show();
             return;
         }
         running = true;
