@@ -14,7 +14,7 @@ APK=$HERE/../AutoClique-MIR4-Android.apk
 rm -rf "$OUT"
 mkdir -p "$OUT/res" "$OUT/classes" "$OUT/dex"
 
-sed 's|<manifest |<manifest package="com.krush.autoclique" android:versionCode="5" android:versionName="1.1.1" |' \
+sed 's|<manifest |<manifest package="com.krush.autoclique" android:versionCode="6" android:versionName="1.2.0" |' \
   "$HERE/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 "$BT/aapt2" compile --dir "$HERE/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" \

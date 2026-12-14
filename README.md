@@ -64,10 +64,12 @@ O Google Play Protect bloqueia a instalação direta do APK baixado da internet,
 
 ### Como usar no celular
 
-1. Abra o app e toque em **Ativar acessibilidade** — ligue o **AutoClick by KRUSH** na lista. É isso que permite ao app tocar na tela por você. O app tem um tutorial passo a passo e uma seção de solução de problemas na tela principal.
-2. Volte ao app, toque em **Mostrar controles flutuantes** e abra o MIR4.
+A tela principal é simples (tema black/noturno): um card para cada modo e o card **Outros**. Toda configuração abre em popup — nada de tela extensa.
+
+1. Toque em **Habilitar** no modo que quiser usar. Na primeira vez, o app guia a ativação da acessibilidade — ligue o **AutoClick by KRUSH** na lista. É isso que permite ao app tocar na tela por você.
+2. Com o painel flutuante ligado, abra o MIR4. **Desabilitar** esconde o painel.
 3. No painel flutuante, toque em **+ Alvo** e arraste o alvo numerado para onde quer clicar. **- Último** remove o último alvo, **Configurações** abre o app e **Fechar** esconde o painel. Segurar um alvo também remove ele.
-4. Toque num alvo (no painel ou no botão **Configurar** da lista no app) para ajustar: tipo de ação (**clique** ou **deslize** de A até o marcador B amarelo), atraso antes de executar (ms ou s), duração do toque e duração do deslize (mínimo 300 ms).
+4. Toque num alvo (no painel ou na lista de alvos das configurações do modo multi) para ajustar: tipo de ação (**clique** ou **deslize** de A até o marcador B amarelo), atraso antes de executar (ms ou s), duração do toque e duração do deslize (mínimo 300 ms).
 5. Toque em **Iniciar** para começar e **Parar** para parar na hora. Os alvos somem enquanto roda, para não atrapalhar o clique, e o painel mostra a contagem de cliques.
 
 ### Modos e opções
@@ -83,4 +85,8 @@ O Google Play Protect bloqueia a instalação direta do APK baixado da internet,
 
 ### Macros no celular
 
-Monte os alvos e opções, digite um nome e toque em **Salvar**. Para usar outra configuração, selecione o nome na lista — carrega na hora. Dá para **renomear**, **excluir**, **exportar para um arquivo JSON** e **importar de um arquivo** (para compartilhar a configuração com outra pessoa ou guardar cópia). Como na versão de PC, o app tem memória da última sessão: ao abrir de novo, volta como estava.
+No **Gerenciador de configurações** (card do modo multi alvos): monte os alvos e opções, digite um nome e toque em **Salvar**. Para usar outra configuração, selecione o nome na lista — carrega na hora. Dá para **renomear**, **excluir**, **exportar para um arquivo JSON** e **importar de um arquivo** (para compartilhar a configuração com outra pessoa ou guardar cópia). Como na versão de PC, o app tem memória da última sessão: ao abrir de novo, volta como estava.
+
+### Atualização automática
+
+Ao abrir, o app verifica sozinho se saiu versão nova nas releases do GitHub. Se houver, aparece um aviso com as novidades: toque em **Atualizar** e ele baixa e abre o instalador — sem precisar baixar arquivo na mão. Na primeira atualização, o Android pede uma liberação única para o app instalar atualizações ("Permitir desta fonte"); depois disso é direto. Também dá para verificar na mão em **Outros > Verificar atualização**. Nada é baixado sem você tocar em Atualizar.

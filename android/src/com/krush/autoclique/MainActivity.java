@@ -3,71 +3,71 @@ package com.krush.autoclique;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 
+/**
+ * Tela principal clean (tema black/noturno): só os cards dos modos e de
+ * "Outros". Toda configuração abre em popup (AlertDialog escuro), para a
+ * tela inicial ter pouca informação. Também verifica atualização no GitHub.
+ */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT = 1001;
     private static final int REQ_IMPORT = 1002;
 
+    private static final int BG = 0xFF000000;
+    private static final int CARD = 0xFF161616;
+    private static final int CARD_STROKE = 0xFF2A2A2A;
+    private static final int TEAL = 0xFF2FD8C8;
+    private static final int TEXT = 0xFFFFFFFF;
+    private static final int MUTED = 0xFF9E9E9E;
+
+    private static final String UPDATE_API =
+            "https://api.github.com/repos/krush-hub/autoclick-mir4/releases/latest";
+
     private Store.State state;
-    private LinearLayout pointsLayout;
+    private Button singleEnableBtn;
+    private Button multiEnableBtn;
     private TextView statusView;
-    private EditText macroNameInput;
-    private Spinner macroSpinner;
 
-    private RadioGroup modeGroup;
-    private RadioButton modeSingleRadio;
-    private RadioButton modeMultiRadio;
-    private LinearLayout singleIntervalRow;
-    private EditText singleIntervalInput;
-    private Spinner singleIntervalUnit;
-
-    private CheckBox speedCheck;
-    private EditText cpsInput;
-    private CheckBox variationCheck;
-    private EditText variationInput;
-    private Spinner stopSpinner;
-    private EditText stopCyclesInput;
-    private EditText stopMinutesInput;
-    private CheckBox firstFastCheck;
-    private CheckBox keepAwakeCheck;
-
-    private Spinner targetSizeSpinner;
-    private Spinner panelSizeSpinner;
-    private Spinner defaultTypeSpinner;
-    private EditText defaultDelayInput;
-    private EditText defaultTouchInput;
-    private EditText defaultSwipeInput;
-
-    private boolean loading = false;
+    /** Arquivo baixado aguardando liberação de "instalar apps desconhecidos". */
+    private File pendingInstallFile;
+    private volatile boolean downloadCancelled;
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
@@ -78,52 +78,151 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         state = Store.loadLast(this);
         buildUi();
+        checkForUpdate(false);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         state = Store.loadLast(this);
-        refreshAll();
+        refreshHome();
+        if (pendingInstallFile != null && canInstallPackages()) {
+            File f = pendingInstallFile;
+            pendingInstallFile = null;
+            launchInstaller(f);
+        }
     }
+
+    // ------------------------------------------------------------------
+    // Componentes visuais
+    // ------------------------------------------------------------------
 
     private TextView label(String text, float size, int color) {
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(size);
         t.setTextColor(color);
-        t.setPadding(0, dp(10), 0, dp(4));
         return t;
     }
 
-    private Button button(String text) {
+    private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(rounded(CARD, CARD_STROKE, 14));
+        c.setPadding(dp(18), dp(16), dp(18), dp(18));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(14);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private TextView cardTitle(String text) {
+        TextView t = label(text, 15, TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.04f);
+        t.setPadding(0, 0, 0, dp(10));
+        return t;
+    }
+
+    /** Linha clicável de card (ícone simples + texto), abre um popup. */
+    private View menuRow(String icon, String text, View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(11), 0, dp(11));
+        row.setClickable(true);
+        row.setOnClickListener(listener);
+
+        TextView ic = label(icon, 17, TEAL);
+        ic.setGravity(Gravity.CENTER);
+        ic.setLayoutParams(new LinearLayout.LayoutParams(dp(36),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(ic);
+
+        TextView tx = label(text, 16, TEXT);
+        tx.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(tx);
+
+        TextView chevron = label("›", 20, MUTED);
+        row.addView(chevron);
+        return row;
+    }
+
+    private Button enableButton() {
         Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
+        b.setAllCaps(true);
+        b.setTextSize(16);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        lp.topMargin = dp(12);
+        b.setLayoutParams(lp);
         return b;
+    }
+
+    private void styleEnableButton(Button b, boolean enabled) {
+        b.setText(enabled ? "Desabilitar" : "Habilitar");
+        if (enabled) {
+            b.setBackground(rounded(0xFF222222, TEAL, 10));
+            b.setTextColor(TEAL);
+        } else {
+            b.setBackground(rounded(TEAL, 0, 10));
+            b.setTextColor(Color.BLACK);
+        }
     }
 
     private EditText numberInput(String value, boolean decimal) {
         EditText e = new EditText(this);
         e.setText(value);
-        e.setTextColor(Color.WHITE);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(MUTED);
         e.setInputType(InputType.TYPE_CLASS_NUMBER
                 | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
         e.setSelectAllOnFocus(true);
         return e;
     }
 
+    private EditText textInput(String value, String hint) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setHint(hint);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(MUTED);
+        e.setSingleLine(true);
+        return e;
+    }
+
     private Spinner spinner(String[] items) {
         Spinner s = new Spinner(this);
-        s.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, items));
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, items) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                ((TextView) v).setTextColor(TEXT);
+                return v;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        s.setAdapter(adapter);
         return s;
     }
 
     private CheckBox check(String text) {
         CheckBox c = new CheckBox(this);
         c.setText(text);
-        c.setTextColor(Color.WHITE);
+        c.setTextColor(TEXT);
+        c.setPadding(0, dp(6), 0, dp(6));
         return c;
     }
 
@@ -134,136 +233,562 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private void buildUi() {
+    private TextView fieldLabel(String text) {
+        TextView t = label(text, 14, MUTED);
+        t.setPadding(0, dp(12), 0, dp(2));
+        return t;
+    }
+
+    private Button smallButton(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(TEAL);
+        b.setBackground(rounded(0xFF222222, CARD_STROKE, 8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        lp.rightMargin = dp(8);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private AlertDialog.Builder darkDialog(String title) {
+        return new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle(title);
+    }
+
+    /** Formulário rolável de popup, fundo escuro. */
+    private ScrollView dialogScroll(LinearLayout form) {
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(22), dp(6), dp(22), dp(14));
+        form.setBackgroundColor(0xFF141414);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xFF10243E);
+        scroll.setBackgroundColor(0xFF141414);
+        scroll.addView(form);
+        return scroll;
+    }
+
+    // ------------------------------------------------------------------
+    // Tela principal clean
+    // ------------------------------------------------------------------
+
+    private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
-        scroll.addView(root);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(16), dp(18), dp(16), dp(16));
 
-        root.addView(label("AutoClick by KRUSH", 22, 0xFF2FD8C8));
-        root.addView(label("1. Ative a acessibilidade do AutoClick by KRUSH (botão abaixo).\n"
-                + "2. Mostre os controles flutuantes e abra o MIR4.\n"
-                + "3. Toque em + Alvo e arraste o alvo para onde quer clicar.\n"
-                + "4. Toque num alvo para configurar ele (clique ou deslize, atrasos).\n"
-                + "5. No painel flutuante, toque em Iniciar. Parar para na hora.", 14, Color.WHITE));
+        TextView title = label("AutoClick by KRUSH", 21, TEAL);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(dp(4), 0, 0, dp(2));
+        root.addView(title);
 
-        statusView = label("", 14, 0xFFFFD166);
+        statusView = label("", 13, MUTED);
+        statusView.setPadding(dp(4), 0, 0, dp(14));
         root.addView(statusView);
 
-        Button accessibilityBtn = button("Ativar acessibilidade");
-        accessibilityBtn.setOnClickListener(v ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        root.addView(accessibilityBtn);
+        // Card alvo único
+        LinearLayout single = card();
+        single.addView(cardTitle("MODO ALVO ÚNICO"));
+        single.addView(menuRow("⚙", "Configurações", v -> singleConfigDialog()));
+        singleEnableBtn = enableButton();
+        singleEnableBtn.setOnClickListener(v -> toggleMode(Store.MODE_SINGLE));
+        single.addView(singleEnableBtn);
+        root.addView(single);
 
-        Button overlayBtn = button("Mostrar / esconder controles flutuantes");
-        overlayBtn.setOnClickListener(v -> {
-            if (ClickService.instance == null) {
-                Toast.makeText(this, "Ative a acessibilidade do AutoClick by KRUSH primeiro.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            if (ClickService.instance.isOverlayShowing()) {
-                ClickService.instance.hideOverlay();
-            } else {
-                saveFromUi();
-                ClickService.instance.showOverlay();
-                Toast.makeText(this, "Controles na tela. Agora abra o MIR4.", Toast.LENGTH_LONG).show();
-            }
-        });
-        root.addView(overlayBtn);
+        // Card multi alvos
+        LinearLayout multi = card();
+        multi.addView(cardTitle("MODO MULTI ALVOS"));
+        multi.addView(menuRow("⚙", "Configurações", v -> multiConfigDialog()));
+        multi.addView(menuRow("ⓘ", "Instruções", v -> instructionsDialog()));
+        multi.addView(menuRow("🔧", "Gerenciador de configurações", v -> managerDialog()));
+        multiEnableBtn = enableButton();
+        multiEnableBtn.setOnClickListener(v -> toggleMode(Store.MODE_MULTI));
+        multi.addView(multiEnableBtn);
+        root.addView(multi);
 
-        // ---------- Modo ----------
-        root.addView(label("Modo de uso", 16, 0xFF2FD8C8));
-        modeGroup = new RadioGroup(this);
-        modeGroup.setOrientation(LinearLayout.HORIZONTAL);
-        modeMultiRadio = new RadioButton(this);
-        modeMultiRadio.setText("Multi alvos");
-        modeMultiRadio.setTextColor(Color.WHITE);
-        modeSingleRadio = new RadioButton(this);
-        modeSingleRadio.setText("Alvo único");
-        modeSingleRadio.setTextColor(Color.WHITE);
-        modeGroup.addView(modeMultiRadio);
-        modeGroup.addView(modeSingleRadio);
-        modeGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            if (loading) return;
-            state.mode = checkedId == modeSingleRadio.getId()
-                    ? Store.MODE_SINGLE : Store.MODE_MULTI;
+        // Card outros
+        LinearLayout others = card();
+        others.addView(cardTitle("OUTROS"));
+        others.addView(menuRow("⚙", "Configurações padrão", v -> defaultsDialog()));
+        others.addView(menuRow("?", "Solução de problemas", v -> troubleshootingDialog()));
+        others.addView(menuRow("⬆", "Verificar atualização", v -> checkForUpdate(true)));
+        root.addView(others);
+
+        TextView version = label("Versão " + currentVersionName(), 13, MUTED);
+        version.setGravity(Gravity.CENTER);
+        version.setPadding(0, dp(6), 0, 0);
+        root.addView(version);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.addView(root);
+        setContentView(scroll);
+        refreshHome();
+    }
+
+    private void refreshHome() {
+        if (statusView == null) return;
+        boolean showing = ClickService.instance != null
+                && ClickService.instance.isOverlayShowing();
+        styleEnableButton(singleEnableBtn, showing && state.mode == Store.MODE_SINGLE);
+        styleEnableButton(multiEnableBtn, showing && state.mode == Store.MODE_MULTI);
+        statusView.setText(accessibilityEnabled()
+                ? (showing ? "Painel flutuante ligado. Abra o jogo e use os alvos."
+                           : "Escolha um modo e toque em Habilitar.")
+                : "Acessibilidade desligada: toque em Habilitar para ativar.");
+    }
+
+    private void toggleMode(int mode) {
+        if (ClickService.instance == null || !accessibilityEnabled()) {
+            accessibilityGuideDialog();
+            return;
+        }
+        boolean showing = ClickService.instance.isOverlayShowing();
+        if (showing && state.mode == mode) {
+            ClickService.instance.hideOverlay();
+        } else {
+            state.mode = mode;
             Store.saveLast(this, state);
-            updateModeVisibility();
-            refreshPoints();
+            ClickService.instance.showOverlay();
+            Toast.makeText(this, "Controles na tela. Agora abra o jogo.", Toast.LENGTH_LONG).show();
+        }
+        refreshHome();
+    }
+
+    private void syncOverlay() {
+        if (ClickService.instance != null && ClickService.instance.isOverlayShowing()) {
+            ClickService.instance.showOverlay();
+        }
+        refreshHome();
+    }
+
+    private boolean accessibilityEnabled() {
+        String enabled = Settings.Secure.getString(
+                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return enabled != null && enabled.contains(getPackageName());
+    }
+
+    private void accessibilityGuideDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.addView(label(
+                "É a acessibilidade que permite ao AutoClick by KRUSH tocar na tela "
+                + "por você, por cima do jogo. Sem ela, o app não consegue clicar.\n\n"
+                + "1. Toque em \"Abrir acessibilidade\" abaixo.\n"
+                + "2. Na lista, procure \"AutoClick by KRUSH\" (pode estar em "
+                + "\"Apps instalados\" ou \"Serviços instalados\").\n"
+                + "3. Ligue a chave e confirme em \"Permitir\".\n"
+                + "4. Volte aqui e toque em Habilitar no modo que quiser.\n\n"
+                + "Se a chave estiver travada com \"configuração restrita\": "
+                + "Configurações > Apps > AutoClick by KRUSH > três pontinhos > "
+                + "\"Permitir configurações restritas\". Depois volte e ligue a acessibilidade.",
+                15, TEXT));
+        darkDialog("Ativar acessibilidade")
+                .setView(dialogScroll(form))
+                .setPositiveButton("Abrir acessibilidade", (d, w) ->
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("Agora não", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Campos compartilhados dos popups de configuração
+    // ------------------------------------------------------------------
+
+    private static class StopFields {
+        Spinner spinner;
+        EditText cycles;
+        EditText minutes;
+    }
+
+    private StopFields addStopFields(LinearLayout form) {
+        StopFields f = new StopFields();
+        form.addView(fieldLabel("Quando parar:"));
+        f.spinner = spinner(new String[]{
+                "Rodar sem parar",
+                "Parar após N ciclos (voltas completas)",
+                "Parar após X minutos"});
+        f.spinner.setSelection(state.stopMode);
+        form.addView(f.spinner);
+        form.addView(fieldLabel("Ciclos (para a opção de ciclos):"));
+        f.cycles = numberInput(String.valueOf(state.stopCycles), false);
+        form.addView(f.cycles);
+        form.addView(fieldLabel("Minutos (para a opção de tempo):"));
+        f.minutes = numberInput(trimNumber(state.stopMinutes), true);
+        form.addView(f.minutes);
+        return f;
+    }
+
+    private void readStopFields(StopFields f) {
+        state.stopMode = f.spinner.getSelectedItemPosition();
+        try {
+            state.stopCycles = Math.max(0, Integer.parseInt(f.cycles.getText().toString()));
+        } catch (Exception ignored) {
+        }
+        try {
+            state.stopMinutes = Math.max(0, Double.parseDouble(f.minutes.getText().toString()));
+        } catch (Exception ignored) {
+        }
+        state.repeats = state.stopMode == Store.STOP_CYCLES ? state.stopCycles : 0;
+    }
+
+    private static class VariationFields {
+        CheckBox check;
+        EditText input;
+    }
+
+    private VariationFields addVariationFields(LinearLayout form) {
+        VariationFields f = new VariationFields();
+        f.check = check("Variação aleatória do intervalo (só o tempo, nunca o lugar)");
+        f.check.setChecked(state.variationEnabled);
+        form.addView(f.check);
+        form.addView(fieldLabel("Variação +/- (segundos):"));
+        f.input = numberInput(trimNumber(state.variation), true);
+        form.addView(f.input);
+        return f;
+    }
+
+    private void readVariationFields(VariationFields f) {
+        state.variationEnabled = f.check.isChecked();
+        try {
+            state.variation = Math.max(0, Double.parseDouble(f.input.getText().toString()));
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Popup: configurações do alvo único
+    // ------------------------------------------------------------------
+
+    private void singleConfigDialog() {
+        LinearLayout form = new LinearLayout(this);
+
+        form.addView(fieldLabel("Intervalo entre cliques:"));
+        LinearLayout intervalRow = row();
+        final EditText intervalInput = numberInput(trimNumber(state.singleInterval), true);
+        intervalInput.setLayoutParams(new LinearLayout.LayoutParams(dp(110),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        intervalRow.addView(intervalInput);
+        final Spinner intervalUnit = spinner(new String[]{"ms", "s", "min"});
+        intervalUnit.setSelection(state.singleIntervalUnit);
+        intervalRow.addView(intervalUnit);
+        form.addView(intervalRow);
+
+        final StopFields stop = addStopFields(form);
+        final VariationFields variation = addVariationFields(form);
+
+        final CheckBox keepAwake = check("Manter a tela acesa enquanto roda");
+        keepAwake.setChecked(state.keepAwake);
+        form.addView(keepAwake);
+
+        form.addView(fieldLabel("O alvo é o de número 1. Posicione ele pelo painel "
+                + "flutuante, arrastando sobre o jogo."));
+
+        darkDialog("Alvo único — configurações")
+                .setView(dialogScroll(form))
+                .setPositiveButton("Salvar", (d, w) -> {
+                    try {
+                        state.singleInterval = Math.max(0,
+                                Double.parseDouble(intervalInput.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
+                    state.singleIntervalUnit = intervalUnit.getSelectedItemPosition();
+                    readStopFields(stop);
+                    readVariationFields(variation);
+                    state.keepAwake = keepAwake.isChecked();
+                    state.mode = Store.MODE_SINGLE;
+                    Store.saveLast(this, state);
+                    syncOverlay();
+                    Toast.makeText(this, "Salvo.", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Popup: configurações multi alvos (+ lista de alvos)
+    // ------------------------------------------------------------------
+
+    private void multiConfigDialog() {
+        LinearLayout form = new LinearLayout(this);
+
+        final CheckBox speedCheck = check("Modo speed (cliques por segundo, ignora os atrasos)");
+        speedCheck.setChecked(state.speed);
+        form.addView(speedCheck);
+        form.addView(fieldLabel("Cliques por segundo (1 a 30):"));
+        final EditText cpsInput = numberInput(String.valueOf(state.cps), false);
+        form.addView(cpsInput);
+
+        final StopFields stop = addStopFields(form);
+        final VariationFields variation = addVariationFields(form);
+
+        final CheckBox firstFast = check("Primeiro clique em 3s (tempo para voltar ao jogo)");
+        firstFast.setChecked(state.firstFast);
+        form.addView(firstFast);
+        final CheckBox keepAwake = check("Manter a tela acesa enquanto roda");
+        keepAwake.setChecked(state.keepAwake);
+        form.addView(keepAwake);
+
+        form.addView(fieldLabel("Alvos:"));
+        final LinearLayout pointsLayout = new LinearLayout(this);
+        pointsLayout.setOrientation(LinearLayout.VERTICAL);
+        form.addView(pointsLayout);
+
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> refreshPoints(pointsLayout, refresh[0]);
+        refresh[0].run();
+
+        Button addBtn = smallButton("Adicionar alvo no centro da tela");
+        addBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        addBtn.setOnClickListener(v -> {
+            int w = getResources().getDisplayMetrics().widthPixels;
+            int h = getResources().getDisplayMetrics().heightPixels;
+            state.points.add(Store.newPoint(state, w / 2, h / 2));
+            Store.saveLast(this, state);
+            refresh[0].run();
             syncOverlay();
         });
-        root.addView(modeGroup);
+        form.addView(addBtn);
 
-        root.addView(label("Intervalo entre cliques (modo alvo único):", 14, Color.WHITE));
-        singleIntervalRow = row();
-        singleIntervalInput = numberInput("1", true);
-        singleIntervalInput.setLayoutParams(new LinearLayout.LayoutParams(dp(110),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        singleIntervalRow.addView(singleIntervalInput);
-        singleIntervalUnit = spinner(new String[]{"ms", "s", "min"});
-        singleIntervalRow.addView(singleIntervalUnit);
-        root.addView(singleIntervalRow);
+        darkDialog("Multi alvos — configurações")
+                .setView(dialogScroll(form))
+                .setPositiveButton("Salvar", (d, w) -> {
+                    state.speed = speedCheck.isChecked();
+                    try {
+                        state.cps = Math.max(1, Math.min(30,
+                                Integer.parseInt(cpsInput.getText().toString())));
+                    } catch (Exception ignored) {
+                    }
+                    readStopFields(stop);
+                    readVariationFields(variation);
+                    state.firstFast = firstFast.isChecked();
+                    state.keepAwake = keepAwake.isChecked();
+                    state.mode = Store.MODE_MULTI;
+                    Store.saveLast(this, state);
+                    syncOverlay();
+                    Toast.makeText(this, "Salvo.", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
 
-        // ---------- Macros ----------
-        root.addView(label("Macro (configuração salva)", 16, 0xFF2FD8C8));
-        macroNameInput = new EditText(this);
-        macroNameInput.setTextColor(Color.WHITE);
-        macroNameInput.setHint("Nome da macro");
-        macroNameInput.setHintTextColor(0xFF8AA5C4);
-        root.addView(macroNameInput);
+    private void refreshPoints(LinearLayout pointsLayout, Runnable refresh) {
+        pointsLayout.removeAllViews();
+        if (state.points.isEmpty()) {
+            TextView empty = label("Nenhum alvo ainda. Adicione abaixo ou pelo botão "
+                    + "+ Alvo do painel flutuante sobre o jogo.", 14, MUTED);
+            empty.setPadding(0, dp(4), 0, dp(8));
+            pointsLayout.addView(empty);
+            return;
+        }
+        for (int i = 0; i < state.points.size(); i++) {
+            final int index = i;
+            Store.Point p = state.points.get(i);
+            LinearLayout row = row();
+            row.setPadding(0, dp(4), 0, dp(4));
 
-        LinearLayout macroRow = row();
-        Button saveMacroBtn = button("Salvar");
-        saveMacroBtn.setOnClickListener(v -> {
-            saveFromUi();
-            if (state.macroName.isEmpty()) {
-                Toast.makeText(this, "Digite um nome para a macro.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            Store.saveMacro(this, state);
-            refreshMacroSpinner();
-            Toast.makeText(this, "Macro '" + state.macroName + "' salva.", Toast.LENGTH_SHORT).show();
-        });
-        macroRow.addView(saveMacroBtn);
-        Button renameMacroBtn = button("Renomear");
-        renameMacroBtn.setOnClickListener(v -> renameMacroDialog());
-        macroRow.addView(renameMacroBtn);
-        Button deleteMacroBtn = button("Excluir");
-        deleteMacroBtn.setOnClickListener(v -> {
-            String name = macroNameInput.getText().toString().trim();
-            Store.deleteMacro(this, name);
-            refreshMacroSpinner();
-            Toast.makeText(this, "Macro '" + name + "' excluída.", Toast.LENGTH_SHORT).show();
-        });
-        macroRow.addView(deleteMacroBtn);
-        root.addView(macroRow);
+            String tipo = p.type == Store.TYPE_SWIPE ? "deslize" : "clique";
+            String atraso = p.waitSeconds < 1
+                    ? (long) (p.waitSeconds * 1000) + "ms"
+                    : trimNumber(p.waitSeconds) + "s";
+            TextView info = label((i + 1) + ". " + tipo + " X=" + p.x + " Y=" + p.y
+                    + (p.type == Store.TYPE_SWIPE ? " até X=" + p.endX + " Y=" + p.endY : "")
+                    + "  atraso " + atraso, 14, TEXT);
+            info.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(info);
 
-        LinearLayout macroRow2 = row();
-        Button exportBtn = button("Exportar para arquivo");
-        exportBtn.setOnClickListener(v -> exportMacro());
-        macroRow2.addView(exportBtn);
-        Button importBtn = button("Importar de arquivo");
-        importBtn.setOnClickListener(v -> importMacro());
-        macroRow2.addView(importBtn);
-        root.addView(macroRow2);
+            Button configBtn = smallButton("Configurar");
+            configBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+            configBtn.setOnClickListener(v -> pointConfigDialog(index, refresh));
+            row.addView(configBtn);
 
-        root.addView(label("Carregar macro salva:", 14, Color.WHITE));
-        macroSpinner = new Spinner(this);
+            Button removeBtn = smallButton("Remover");
+            removeBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+            removeBtn.setOnClickListener(v -> {
+                state.points.remove(index);
+                Store.saveLast(this, state);
+                refresh.run();
+                syncOverlay();
+            });
+            row.addView(removeBtn);
+            pointsLayout.addView(row);
+        }
+    }
+
+    private void pointConfigDialog(final int index, final Runnable refresh) {
+        if (index < 0 || index >= state.points.size()) return;
+        final Store.Point p = state.points.get(index);
+        LinearLayout form = new LinearLayout(this);
+
+        form.addView(fieldLabel("Tipo de ação:"));
+        final Spinner typeSpinner = spinner(new String[]{"Clique", "Deslize (arrastar de A até B)"});
+        typeSpinner.setSelection(p.type);
+        form.addView(typeSpinner);
+
+        form.addView(fieldLabel("Atraso antes de executar:"));
+        LinearLayout delayRow = row();
+        boolean delayInMs = p.waitSeconds < 1;
+        final EditText delayInput = numberInput(
+                delayInMs ? String.valueOf((long) (p.waitSeconds * 1000))
+                        : trimNumber(p.waitSeconds), true);
+        delayInput.setLayoutParams(new LinearLayout.LayoutParams(dp(110),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        delayRow.addView(delayInput);
+        final Spinner delayUnit = spinner(new String[]{"ms", "s"});
+        delayUnit.setSelection(delayInMs ? 0 : 1);
+        delayRow.addView(delayUnit);
+        form.addView(delayRow);
+
+        form.addView(fieldLabel("Duração do toque (ms):"));
+        final EditText touchInput = numberInput(String.valueOf(p.touchMs), false);
+        form.addView(touchInput);
+
+        form.addView(fieldLabel("Duração do deslize (ms, mínimo 300):"));
+        final EditText swipeInput = numberInput(String.valueOf(p.swipeMs), false);
+        form.addView(swipeInput);
+
+        form.addView(fieldLabel("No deslize, o alvo numerado é o começo (A) e o marcador B "
+                + "amarelo, no painel flutuante, é o fim. Arraste os dois para onde quiser."));
+
+        darkDialog("Configurar alvo " + (index + 1))
+                .setView(dialogScroll(form))
+                .setPositiveButton("Salvar", (d, w) -> {
+                    try {
+                        double delay = Double.parseDouble(delayInput.getText().toString());
+                        p.waitSeconds = delayUnit.getSelectedItemPosition() == 0
+                                ? Math.max(0, delay / 1000.0)
+                                : Math.max(0, delay);
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        p.touchMs = Math.max(10, Integer.parseInt(touchInput.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        p.swipeMs = Math.max(300, Integer.parseInt(swipeInput.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
+                    p.type = typeSpinner.getSelectedItemPosition() == Store.TYPE_SWIPE
+                            ? Store.TYPE_SWIPE : Store.TYPE_CLICK;
+                    Store.saveLast(this, state);
+                    if (refresh != null) refresh.run();
+                    syncOverlay();
+                })
+                .setNeutralButton("Excluir alvo", (d, w) -> {
+                    state.points.remove(index);
+                    Store.saveLast(this, state);
+                    if (refresh != null) refresh.run();
+                    syncOverlay();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Popup: instruções
+    // ------------------------------------------------------------------
+
+    private void instructionsDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.addView(label(
+                "ANTES DE TUDO\n"
+                + "Ligue a acessibilidade do AutoClick by KRUSH (toque em Habilitar em "
+                + "qualquer modo que o app guia você). É ela que permite tocar na tela "
+                + "por cima do jogo.\n\n"
+                + "MODO ALVO ÚNICO\n"
+                + "1. Em Configurações, defina o intervalo entre cliques (ms, s ou min) "
+                + "e quando parar.\n"
+                + "2. Toque em HABILITAR e abra o jogo.\n"
+                + "3. Arraste o alvo para onde quer clicar e toque em Iniciar no painel.\n\n"
+                + "MODO MULTI ALVOS\n"
+                + "1. Toque em HABILITAR e abra o jogo.\n"
+                + "2. No painel flutuante, + Alvo adiciona um alvo; arraste cada um para "
+                + "o lugar. - Último remove o último; segurar um alvo também remove.\n"
+                + "3. Toque num alvo para configurar: clique ou deslize (de A até o "
+                + "marcador B), atraso antes de executar e duração do toque.\n"
+                + "4. Iniciar roda a sequência em loop; Parar para na hora. Os alvos "
+                + "somem enquanto roda, para não atrapalhar o clique.\n\n"
+                + "Suas configurações ficam salvas sozinhas (última sessão). Para guardar "
+                + "várias, use o Gerenciador de configurações.",
+                15, TEXT));
+        darkDialog("Instruções")
+                .setView(dialogScroll(form))
+                .setPositiveButton("Entendi", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Popup: gerenciador de configurações (macros)
+    // ------------------------------------------------------------------
+
+    private void managerDialog() {
+        LinearLayout form = new LinearLayout(this);
+
+        form.addView(fieldLabel("Nome da configuração atual:"));
+        final EditText nameInput = textInput(state.macroName, "Nome da configuração");
+        form.addView(nameInput);
+
+        LinearLayout row1 = row();
+        row1.setPadding(0, dp(10), 0, 0);
+        Button saveBtn = smallButton("Salvar");
+        Button renameBtn = smallButton("Renomear");
+        Button deleteBtn = smallButton("Excluir");
+        deleteBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1));
+        row1.addView(saveBtn);
+        row1.addView(renameBtn);
+        row1.addView(deleteBtn);
+        form.addView(row1);
+
+        LinearLayout row2 = row();
+        row2.setPadding(0, dp(8), 0, 0);
+        Button exportBtn = smallButton("Exportar arquivo");
+        Button importBtn = smallButton("Importar arquivo");
+        importBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1));
+        row2.addView(exportBtn);
+        row2.addView(importBtn);
+        form.addView(row2);
+
+        form.addView(fieldLabel("Carregar configuração salva:"));
+        final Spinner macroSpinner = new Spinner(this);
+        form.addView(macroSpinner);
+
+        final boolean[] loading = {true};
+        final Runnable refreshSpinner = () -> {
+            loading[0] = true;
+            List<String> names = Store.macroNames(this);
+            ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                    android.R.layout.simple_spinner_item, names) {
+                @Override
+                public View getView(int position, View convertView, ViewGroup parent) {
+                    View v = super.getView(position, convertView, parent);
+                    ((TextView) v).setTextColor(TEXT);
+                    return v;
+                }
+            };
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            macroSpinner.setAdapter(adapter);
+            int pos = names.indexOf(state.macroName);
+            if (pos >= 0) macroSpinner.setSelection(pos);
+            loading[0] = false;
+        };
+        refreshSpinner.run();
+
         macroSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (loading) return;
+                if (loading[0]) return;
                 String name = (String) parent.getItemAtPosition(position);
-                JSONObject macros = Store.loadMacros(MainActivity.this);
-                JSONObject macro = macros.optJSONObject(name);
+                JSONObject macro = Store.loadMacros(MainActivity.this).optJSONObject(name);
                 if (macro != null) {
                     state = Store.stateFromJson(macro);
                     Store.saveLast(MainActivity.this, state);
-                    refreshAll();
+                    nameInput.setText(state.macroName);
                     syncOverlay();
-                    Toast.makeText(MainActivity.this, "Macro '" + name + "' carregada.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this,
+                            "Configuração '" + name + "' carregada.", Toast.LENGTH_SHORT).show();
                 }
             }
 
@@ -271,171 +796,62 @@ public class MainActivity extends Activity {
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        root.addView(macroSpinner);
 
-        // ---------- Alvos ----------
-        root.addView(label("Alvos (toque em Configurar para ajustar cada um)", 16, 0xFF2FD8C8));
-        pointsLayout = new LinearLayout(this);
-        pointsLayout.setOrientation(LinearLayout.VERTICAL);
-        root.addView(pointsLayout);
-
-        Button addPointBtn = button("Adicionar alvo no centro da tela");
-        addPointBtn.setOnClickListener(v -> {
-            saveFromUi();
-            if (state.mode == Store.MODE_SINGLE && !state.points.isEmpty()) {
-                Toast.makeText(this, "Modo alvo único: já existe um alvo.", Toast.LENGTH_SHORT).show();
+        saveBtn.setOnClickListener(v -> {
+            state.macroName = nameInput.getText().toString().trim();
+            if (state.macroName.isEmpty()) {
+                Toast.makeText(this, "Digite um nome para a configuração.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            int w = getResources().getDisplayMetrics().widthPixels;
-            int h = getResources().getDisplayMetrics().heightPixels;
-            state.points.add(Store.newPoint(state, w / 2, h / 2));
+            Store.saveMacro(this, state);
+            refreshSpinner.run();
+            Toast.makeText(this, "Configuração '" + state.macroName + "' salva.",
+                    Toast.LENGTH_SHORT).show();
+        });
+        renameBtn.setOnClickListener(v ->
+                renameMacroDialog(nameInput.getText().toString().trim(), nameInput, refreshSpinner));
+        deleteBtn.setOnClickListener(v -> {
+            String name = nameInput.getText().toString().trim();
+            Store.deleteMacro(this, name);
+            refreshSpinner.run();
+            Toast.makeText(this, "Configuração '" + name + "' excluída.", Toast.LENGTH_SHORT).show();
+        });
+        exportBtn.setOnClickListener(v -> {
+            state.macroName = nameInput.getText().toString().trim();
             Store.saveLast(this, state);
-            refreshPoints();
-            syncOverlay();
+            exportMacro();
         });
-        root.addView(addPointBtn);
+        importBtn.setOnClickListener(v -> importMacro());
 
-        // ---------- Opcoes ----------
-        root.addView(label("Opções", 16, 0xFF2FD8C8));
-
-        speedCheck = check("Modo speed (cliques por segundo, ignora os atrasos)");
-        root.addView(speedCheck);
-        root.addView(label("Cliques por segundo (1 a 30):", 14, Color.WHITE));
-        cpsInput = numberInput("10", false);
-        root.addView(cpsInput);
-
-        variationCheck = check("Variação aleatória do intervalo (só o tempo, nunca o lugar do clique)");
-        root.addView(variationCheck);
-        root.addView(label("Variação +/- (segundos):", 14, Color.WHITE));
-        variationInput = numberInput("0", true);
-        root.addView(variationInput);
-
-        root.addView(label("Quando parar:", 14, Color.WHITE));
-        stopSpinner = spinner(new String[]{
-                "Rodar sem parar",
-                "Parar após N ciclos (voltas completas)",
-                "Parar após X minutos"});
-        root.addView(stopSpinner);
-        root.addView(label("Ciclos (para a opção de ciclos):", 14, Color.WHITE));
-        stopCyclesInput = numberInput("0", false);
-        root.addView(stopCyclesInput);
-        root.addView(label("Minutos (para a opção de tempo):", 14, Color.WHITE));
-        stopMinutesInput = numberInput("0", true);
-        root.addView(stopMinutesInput);
-
-        firstFastCheck = check("Primeiro clique em 3s (tempo para voltar ao jogo)");
-        root.addView(firstFastCheck);
-        keepAwakeCheck = check("Manter a tela acesa enquanto roda");
-        root.addView(keepAwakeCheck);
-
-        // ---------- Ajustes ----------
-        root.addView(label("Ajustes", 16, 0xFF2FD8C8));
-        root.addView(label("Tamanho do alvo:", 14, Color.WHITE));
-        targetSizeSpinner = spinner(new String[]{"Pequeno", "Médio", "Grande"});
-        root.addView(targetSizeSpinner);
-        root.addView(label("Tamanho do painel flutuante:", 14, Color.WHITE));
-        panelSizeSpinner = spinner(new String[]{"Pequeno", "Médio", "Grande"});
-        root.addView(panelSizeSpinner);
-
-        root.addView(label("Valores padrão para alvo novo:", 14, Color.WHITE));
-        defaultTypeSpinner = spinner(new String[]{"Clique", "Deslize (arrastar de A até B)"});
-        root.addView(defaultTypeSpinner);
-        root.addView(label("Atraso padrão (segundos):", 14, Color.WHITE));
-        defaultDelayInput = numberInput("5", true);
-        root.addView(defaultDelayInput);
-        root.addView(label("Duração do toque padrão (ms):", 14, Color.WHITE));
-        defaultTouchInput = numberInput("60", false);
-        root.addView(defaultTouchInput);
-        root.addView(label("Duração do deslize padrão (ms, mínimo 300):", 14, Color.WHITE));
-        defaultSwipeInput = numberInput("400", false);
-        root.addView(defaultSwipeInput);
-
-        Button saveBtn = button("Salvar opções e ajustes");
-        saveBtn.setOnClickListener(v -> {
-            saveFromUi();
-            syncOverlay();
-            Toast.makeText(this, "Salvo.", Toast.LENGTH_SHORT).show();
-        });
-        root.addView(saveBtn);
-
-        // ---------- Tutorial ----------
-        root.addView(label("Tutorial: ativar a acessibilidade", 16, 0xFF2FD8C8));
-        root.addView(label(
-                "É a acessibilidade que permite ao AutoClick by KRUSH tocar na tela por você, "
-                + "por cima do jogo. Sem ela, o app não consegue clicar.\n\n"
-                + "1. Toque no botão \"Ativar acessibilidade\" aqui em cima.\n"
-                + "2. Na lista que abrir, procure \"AutoClick by KRUSH\" (pode estar dentro de "
-                + "\"Apps instalados\" ou \"Serviços instalados\", dependendo do celular).\n"
-                + "3. Toque nele e ligue a chave. Se o Android mostrar um aviso explicando "
-                + "o que o serviço pode fazer, confirme em \"Permitir\".\n"
-                + "4. Volte para este app: a mensagem no topo vai dizer que está ativada.\n"
-                + "5. Toque em \"Mostrar controles flutuantes\", abra o MIR4 e monte os alvos "
-                + "com o botão + Alvo do painel.\n\n"
-                + "Se a chave estiver travada com o aviso de \"configuração restrita\", abra "
-                + "Configurações > Apps > AutoClick by KRUSH, toque nos três pontinhos no canto "
-                + "superior e escolha \"Permitir configurações restritas\". Depois volte e "
-                + "ligue a acessibilidade.", 14, Color.WHITE));
-
-        // ---------- Solucao de problemas ----------
-        root.addView(label("Solução de problemas", 16, 0xFF2FD8C8));
-        root.addView(label(
-                "• O painel não aparece: confira se a acessibilidade continua ligada e toque "
-                + "de novo em \"Mostrar controles flutuantes\". Alguns celulares desligam o "
-                + "serviço quando o app é fechado da lista de recentes; nesse caso, ligue a "
-                + "acessibilidade outra vez.\n\n"
-                + "• O clique não chega no jogo: veja se o alvo está exatamente sobre o botão "
-                + "do jogo e se o jogo está em primeiro plano. Se o toque for curto demais "
-                + "para o jogo registrar, aumente a duração do toque do alvo (toque no alvo "
-                + "para configurar).\n\n"
-                + "• Parou sozinho: confira a condição de parada nas Opções (ciclos ou "
-                + "minutos) e se a bateria do celular não está encerrando o app em segundo "
-                + "plano. Nas configurações de bateria do celular, deixe o AutoClick by KRUSH como "
-                + "\"sem restrições\" se isso acontecer.\n\n"
-                + "• A tela apagou rodando: ligue \"Manter a tela acesa enquanto roda\" nas Opções.\n\n"
-                + "• Os alvos ficaram no lugar errado: eles são posições fixas da tela. Se "
-                + "girar o celular ou mudar a resolução, arraste os alvos de novo.\n\n"
-                + "• Nada resolveu: desligue e ligue a acessibilidade do AutoClick by KRUSH de novo; "
-                + "se ainda assim não funcionar, reinicie o celular.", 14, Color.WHITE));
-
-        root.addView(label("Automação pode violar as regras do jogo e gerar punição na conta. Use por sua conta e risco.", 12, 0xFF8AA5C4));
-
-        setContentView(scroll);
+        darkDialog("Gerenciador de configurações")
+                .setView(dialogScroll(form))
+                .setPositiveButton("Fechar", null)
+                .show();
     }
 
-    private void syncOverlay() {
-        if (ClickService.instance != null && ClickService.instance.isOverlayShowing()) {
-            ClickService.instance.showOverlay();
-        }
-    }
-
-    private void updateModeVisibility() {
-        singleIntervalRow.setVisibility(
-                state.mode == Store.MODE_SINGLE ? View.VISIBLE : View.GONE);
-    }
-
-    // ---------- Renomear / exportar / importar ----------
-
-    private void renameMacroDialog() {
-        String oldName = macroNameInput.getText().toString().trim();
+    private void renameMacroDialog(String oldName, EditText nameInput, Runnable refreshSpinner) {
         if (oldName.isEmpty() || !Store.loadMacros(this).has(oldName)) {
-            Toast.makeText(this, "Selecione uma macro salva para renomear.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Selecione uma configuração salva para renomear.",
+                    Toast.LENGTH_LONG).show();
             return;
         }
-        EditText input = new EditText(this);
-        input.setText(oldName);
+        EditText input = textInput(oldName, "Novo nome");
         input.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(this)
-                .setTitle("Renomear macro")
+        darkDialog("Renomear configuração")
                 .setView(input)
                 .setPositiveButton("Renomear", (d, w) -> {
                     String newName = input.getText().toString().trim();
                     if (Store.renameMacro(this, oldName, newName)) {
                         state.macroName = newName;
                         Store.saveLast(this, state);
-                        refreshAll();
-                        Toast.makeText(this, "Macro renomeada para '" + newName + "'.", Toast.LENGTH_SHORT).show();
+                        nameInput.setText(newName);
+                        refreshSpinner.run();
+                        Toast.makeText(this, "Renomeada para '" + newName + "'.",
+                                Toast.LENGTH_SHORT).show();
                     } else {
-                        Toast.makeText(this, "Não deu: nome vazio ou já existe uma macro com esse nome.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this,
+                                "Não deu: nome vazio ou já existe uma com esse nome.",
+                                Toast.LENGTH_LONG).show();
                     }
                 })
                 .setNegativeButton("Cancelar", null)
@@ -443,7 +859,6 @@ public class MainActivity extends Activity {
     }
 
     private void exportMacro() {
-        saveFromUi();
         String name = state.macroName.isEmpty() ? "autoclique" : state.macroName;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -452,7 +867,8 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, REQ_EXPORT);
         } catch (Exception e) {
-            Toast.makeText(this, "Não foi possível abrir o seletor de arquivos.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Não foi possível abrir o seletor de arquivos.",
+                    Toast.LENGTH_LONG).show();
         }
     }
 
@@ -463,7 +879,8 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, REQ_IMPORT);
         } catch (Exception e) {
-            Toast.makeText(this, "Não foi possível abrir o seletor de arquivos.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Não foi possível abrir o seletor de arquivos.",
+                    Toast.LENGTH_LONG).show();
         }
     }
 
@@ -490,11 +907,13 @@ public class MainActivity extends Activity {
                 Store.State imported = Store.importJson(this, sb.toString());
                 if (imported != null) {
                     state = imported;
-                    refreshAll();
                     syncOverlay();
-                    Toast.makeText(this, "Configuração '" + state.macroName + "' importada.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Configuração '" + state.macroName + "' importada.",
+                            Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(this, "Arquivo inválido: não é uma configuração do AutoClick by KRUSH.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this,
+                            "Arquivo inválido: não é uma configuração do AutoClick by KRUSH.",
+                            Toast.LENGTH_LONG).show();
                 }
             } catch (Exception e) {
                 Toast.makeText(this, "Não foi possível importar.", Toast.LENGTH_LONG).show();
@@ -502,237 +921,351 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- Configurar um alvo pela lista ----------
+    // ------------------------------------------------------------------
+    // Popup: configurações padrão
+    // ------------------------------------------------------------------
 
-    private void pointConfigDialog(final int index) {
-        if (index < 0 || index >= state.points.size()) return;
-        final Store.Point p = state.points.get(index);
-
+    private void defaultsDialog() {
         LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(8), dp(20), dp(8));
 
-        form.addView(label("Tipo de ação:", 14, Color.BLACK));
-        final Spinner typeSpinner = spinner(new String[]{"Clique", "Deslize (arrastar de A até B)"});
-        typeSpinner.setSelection(p.type);
-        form.addView(typeSpinner);
+        form.addView(fieldLabel("Tamanho do alvo:"));
+        final Spinner targetSize = spinner(new String[]{"Pequeno", "Médio", "Grande"});
+        targetSize.setSelection(state.targetSize);
+        form.addView(targetSize);
 
-        form.addView(label("Atraso antes de executar:", 14, Color.BLACK));
-        LinearLayout delayRow = row();
-        boolean delayInMs = p.waitSeconds < 1;
-        final EditText delayInput = numberInput(
-                delayInMs ? String.valueOf((long) (p.waitSeconds * 1000))
-                        : trimNumber(p.waitSeconds), true);
-        delayInput.setTextColor(Color.BLACK);
-        delayInput.setLayoutParams(new LinearLayout.LayoutParams(dp(110),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        delayRow.addView(delayInput);
-        final Spinner delayUnit = spinner(new String[]{"ms", "s"});
-        delayUnit.setSelection(delayInMs ? 0 : 1);
-        delayRow.addView(delayUnit);
-        form.addView(delayRow);
+        form.addView(fieldLabel("Tamanho do painel flutuante:"));
+        final Spinner panelSize = spinner(new String[]{"Pequeno", "Médio", "Grande"});
+        panelSize.setSelection(state.panelSize);
+        form.addView(panelSize);
 
-        form.addView(label("Duração do toque (ms):", 14, Color.BLACK));
-        final EditText touchInput = numberInput(String.valueOf(p.touchMs), false);
-        touchInput.setTextColor(Color.BLACK);
-        form.addView(touchInput);
+        form.addView(fieldLabel("Valores padrão para alvo novo:"));
+        final Spinner defaultType = spinner(new String[]{"Clique", "Deslize (arrastar de A até B)"});
+        defaultType.setSelection(state.defaultType);
+        form.addView(defaultType);
 
-        form.addView(label("Duração do deslize (ms, mínimo 300):", 14, Color.BLACK));
-        final EditText swipeInput = numberInput(String.valueOf(p.swipeMs), false);
-        swipeInput.setTextColor(Color.BLACK);
-        form.addView(swipeInput);
+        form.addView(fieldLabel("Atraso padrão (segundos):"));
+        final EditText defaultDelay = numberInput(trimNumber(state.defaultDelaySeconds), true);
+        form.addView(defaultDelay);
 
-        form.addView(label("No deslize, o alvo numerado é o começo (A) e o marcador B amarelo, "
-                + "no painel flutuante, é o fim. Arraste os dois para onde quiser.", 12, Color.DKGRAY));
+        form.addView(fieldLabel("Duração do toque padrão (ms):"));
+        final EditText defaultTouch = numberInput(String.valueOf(state.defaultTouchMs), false);
+        form.addView(defaultTouch);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
+        form.addView(fieldLabel("Duração do deslize padrão (ms, mínimo 300):"));
+        final EditText defaultSwipe = numberInput(String.valueOf(state.defaultSwipeMs), false);
+        form.addView(defaultSwipe);
 
-        new AlertDialog.Builder(this)
-                .setTitle("Configurar alvo " + (index + 1))
-                .setView(scroll)
+        darkDialog("Configurações padrão")
+                .setView(dialogScroll(form))
                 .setPositiveButton("Salvar", (d, w) -> {
-                    try {
-                        double delay = Double.parseDouble(delayInput.getText().toString());
-                        p.waitSeconds = delayUnit.getSelectedItemPosition() == 0
-                                ? Math.max(0, delay / 1000.0)
-                                : Math.max(0, delay);
-                    } catch (Exception ignored) {
-                    }
-                    try {
-                        p.touchMs = Math.max(10, Integer.parseInt(touchInput.getText().toString()));
-                    } catch (Exception ignored) {
-                    }
-                    try {
-                        p.swipeMs = Math.max(300, Integer.parseInt(swipeInput.getText().toString()));
-                    } catch (Exception ignored) {
-                    }
-                    p.type = typeSpinner.getSelectedItemPosition() == Store.TYPE_SWIPE
+                    state.targetSize = targetSize.getSelectedItemPosition();
+                    state.panelSize = panelSize.getSelectedItemPosition();
+                    state.defaultType = defaultType.getSelectedItemPosition() == Store.TYPE_SWIPE
                             ? Store.TYPE_SWIPE : Store.TYPE_CLICK;
+                    try {
+                        state.defaultDelaySeconds = Math.max(0,
+                                Double.parseDouble(defaultDelay.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        state.defaultTouchMs = Math.max(10,
+                                Integer.parseInt(defaultTouch.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        state.defaultSwipeMs = Math.max(300,
+                                Integer.parseInt(defaultSwipe.getText().toString()));
+                    } catch (Exception ignored) {
+                    }
                     Store.saveLast(this, state);
-                    refreshPoints();
                     syncOverlay();
-                })
-                .setNeutralButton("Excluir alvo", (d, w) -> {
-                    state.points.remove(index);
-                    Store.saveLast(this, state);
-                    refreshPoints();
-                    syncOverlay();
+                    Toast.makeText(this, "Salvo.", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
     }
 
-    // ---------- Atualizacao da tela ----------
+    // ------------------------------------------------------------------
+    // Popup: solução de problemas
+    // ------------------------------------------------------------------
 
-    private boolean accessibilityEnabled() {
-        String enabled = Settings.Secure.getString(
-                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        return enabled != null && enabled.contains(getPackageName());
+    private void troubleshootingDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.addView(label(
+                "• O painel não aparece: confira se a acessibilidade continua ligada e "
+                + "toque em Habilitar de novo. Alguns celulares desligam o serviço quando "
+                + "o app sai da lista de recentes; ligue a acessibilidade outra vez.\n\n"
+                + "• O clique não chega no jogo: veja se o alvo está exatamente sobre o "
+                + "botão do jogo e se o jogo está em primeiro plano. Se o toque for curto "
+                + "demais, aumente a duração do toque do alvo (toque nele para configurar).\n\n"
+                + "• Parou sozinho: confira a condição de parada nas configurações do modo "
+                + "(ciclos ou minutos) e a bateria: deixe o AutoClick by KRUSH como "
+                + "\"sem restrições\" nas configurações de bateria do celular.\n\n"
+                + "• A tela apagou rodando: ligue \"Manter a tela acesa enquanto roda\" nas "
+                + "configurações do modo.\n\n"
+                + "• Os alvos ficaram no lugar errado: são posições fixas da tela. Se girar "
+                + "o celular ou mudar a resolução, arraste os alvos de novo.\n\n"
+                + "• Nada resolveu: desligue e ligue a acessibilidade de novo; se ainda "
+                + "assim não funcionar, reinicie o celular.\n\n"
+                + "Automação pode violar as regras do jogo e gerar punição na conta. "
+                + "Use por sua conta e risco.",
+                15, TEXT));
+        darkDialog("Solução de problemas")
+                .setView(dialogScroll(form))
+                .setPositiveButton("Entendi", null)
+                .show();
     }
 
-    private void refreshAll() {
-        loading = true;
-        statusView.setText(accessibilityEnabled()
-                ? "Acessibilidade ativada. Pronto para mostrar os controles."
-                : "Acessibilidade ainda não ativada: toque no botão abaixo e ligue o AutoClick by KRUSH.");
-        macroNameInput.setText(state.macroName);
-        modeGroup.check(state.mode == Store.MODE_SINGLE
-                ? modeSingleRadio.getId() : modeMultiRadio.getId());
-        singleIntervalInput.setText(trimNumber(state.singleInterval));
-        singleIntervalUnit.setSelection(state.singleIntervalUnit);
-        updateModeVisibility();
-        speedCheck.setChecked(state.speed);
-        cpsInput.setText(String.valueOf(state.cps));
-        variationCheck.setChecked(state.variationEnabled);
-        variationInput.setText(trimNumber(state.variation));
-        stopSpinner.setSelection(state.stopMode);
-        stopCyclesInput.setText(String.valueOf(state.stopCycles));
-        stopMinutesInput.setText(trimNumber(state.stopMinutes));
-        firstFastCheck.setChecked(state.firstFast);
-        keepAwakeCheck.setChecked(state.keepAwake);
-        targetSizeSpinner.setSelection(state.targetSize);
-        panelSizeSpinner.setSelection(state.panelSize);
-        defaultTypeSpinner.setSelection(state.defaultType);
-        defaultDelayInput.setText(trimNumber(state.defaultDelaySeconds));
-        defaultTouchInput.setText(String.valueOf(state.defaultTouchMs));
-        defaultSwipeInput.setText(String.valueOf(state.defaultSwipeMs));
-        refreshPoints();
-        refreshMacroSpinner();
-        loading = false;
+    // ------------------------------------------------------------------
+    // Atualização automática via GitHub
+    // ------------------------------------------------------------------
+
+    private String currentVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (info.versionName != null) return info.versionName;
+        } catch (Exception ignored) {
+        }
+        return "1.2.0";
+    }
+
+    /** Compara versões "x.y.z": positivo se a > b. */
+    private static int compareVersions(String a, String b) {
+        String[] pa = a.split("\\.");
+        String[] pb = b.split("\\.");
+        int n = Math.max(pa.length, pb.length);
+        for (int i = 0; i < n; i++) {
+            int va = i < pa.length ? parseIntSafe(pa[i]) : 0;
+            int vb = i < pb.length ? parseIntSafe(pb[i]) : 0;
+            if (va != vb) return va - vb;
+        }
+        return 0;
+    }
+
+    private static int parseIntSafe(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("[^0-9]", ""));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void checkForUpdate(final boolean manual) {
+        if (manual) {
+            Toast.makeText(this, "Verificando atualização…", Toast.LENGTH_SHORT).show();
+        }
+        new Thread(() -> {
+            String latestVersion = null;
+            String notes = "";
+            String apkUrl = null;
+            boolean ok = false;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(UPDATE_API).openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("User-Agent", "AutoClick-by-KRUSH/" + currentVersionName());
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                if (conn.getResponseCode() == 200) {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                            conn.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) sb.append(line);
+                    }
+                    JSONObject release = new JSONObject(sb.toString());
+                    String tag = release.optString("tag_name", "");
+                    latestVersion = tag.replaceFirst("^android-", "").replaceFirst("^v", "");
+                    notes = release.optString("body", "");
+                    JSONArray assets = release.optJSONArray("assets");
+                    if (assets != null) {
+                        for (int i = 0; i < assets.length(); i++) {
+                            JSONObject asset = assets.optJSONObject(i);
+                            if (asset != null && asset.optString("name", "")
+                                    .toLowerCase(Locale.US).endsWith(".apk")) {
+                                apkUrl = asset.optString("browser_download_url", null);
+                                break;
+                            }
+                        }
+                    }
+                    ok = !latestVersion.isEmpty();
+                }
+            } catch (Exception ignored) {
+                // Checagem automática falha em silêncio.
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+
+            final boolean success = ok;
+            final String version = latestVersion;
+            final String body = notes;
+            final String url = apkUrl;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!success) {
+                    if (manual) {
+                        Toast.makeText(this,
+                                "Não foi possível verificar agora. Confira a internet.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    return;
+                }
+                if (compareVersions(version, currentVersionName()) > 0 && url != null) {
+                    showUpdateDialog(version, body, url);
+                } else if (manual) {
+                    Toast.makeText(this, "Você já está na versão mais recente ("
+                            + currentVersionName() + ").", Toast.LENGTH_LONG).show();
+                }
+            });
+        }).start();
+    }
+
+    private void showUpdateDialog(String version, String notes, final String apkUrl) {
+        String summary = notes == null ? "" : notes.trim();
+        if (summary.length() > 600) summary = summary.substring(0, 600) + "…";
+        LinearLayout form = new LinearLayout(this);
+        form.addView(label("Versão atual: " + currentVersionName()
+                + "\nNova versão: " + version
+                + (summary.isEmpty() ? "" : "\n\n" + summary), 15, TEXT));
+        darkDialog("Nova versão " + version + " disponível")
+                .setView(dialogScroll(form))
+                .setPositiveButton("Atualizar", (d, w) -> downloadUpdate(apkUrl))
+                .setNegativeButton("Agora não", null)
+                .show();
+    }
+
+    private void downloadUpdate(final String apkUrl) {
+        downloadCancelled = false;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(22), dp(14), dp(22), dp(14));
+        form.setBackgroundColor(0xFF141414);
+        final TextView progressText = label("Baixando atualização… 0%", 15, TEXT);
+        form.addView(progressText);
+        final ProgressBar bar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        bar.setPadding(0, dp(12), 0, 0);
+        form.addView(bar);
+
+        final AlertDialog dialog = darkDialog("Atualizando")
+                .setView(form)
+                .setCancelable(false)
+                .setNegativeButton("Cancelar", (d, w) -> downloadCancelled = true)
+                .show();
+
+        new Thread(() -> {
+            File outFile = null;
+            String error = null;
+            HttpURLConnection conn = null;
+            try {
+                File dir = getExternalFilesDir(null);
+                if (dir == null) dir = getCacheDir();
+                outFile = new File(dir, "update.apk");
+                conn = (HttpURLConnection) new URL(apkUrl).openConnection();
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "AutoClick-by-KRUSH/" + currentVersionName());
+                if (conn.getResponseCode() != 200) {
+                    throw new Exception("HTTP " + conn.getResponseCode());
+                }
+                long total = conn.getContentLengthLong();
+                long done = 0;
+                try (InputStream in = conn.getInputStream();
+                     OutputStream out = new FileOutputStream(outFile)) {
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        if (downloadCancelled) throw new Exception("cancelado");
+                        out.write(buffer, 0, read);
+                        done += read;
+                        if (total > 0) {
+                            final int pct = (int) (done * 100 / total);
+                            runOnUiThread(() -> {
+                                bar.setProgress(pct);
+                                progressText.setText("Baixando atualização… " + pct + "%");
+                            });
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                error = e.getMessage();
+                outFile = null;
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+
+            final File downloaded = outFile;
+            final String failure = error;
+            runOnUiThread(() -> {
+                if (dialog.isShowing()) dialog.dismiss();
+                if (isFinishing() || isDestroyed()) return;
+                if (downloadCancelled) return;
+                if (downloaded == null) {
+                    Toast.makeText(this, "Falha ao baixar a atualização"
+                            + (failure != null ? " (" + failure + ")" : "")
+                            + ". Tente de novo.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                installUpdate(downloaded);
+            });
+        }).start();
+    }
+
+    private boolean canInstallPackages() {
+        return getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void installUpdate(File apk) {
+        if (!canInstallPackages()) {
+            pendingInstallFile = apk;
+            LinearLayout form = new LinearLayout(this);
+            form.addView(label(
+                    "Para instalar a atualização, o Android pede uma liberação única: "
+                    + "permitir que o AutoClick by KRUSH instale apps.\n\n"
+                    + "Toque em \"Liberar\" e ligue a chave \"Permitir desta fonte\". "
+                    + "Ao voltar, a instalação continua sozinha.",
+                    15, TEXT));
+            darkDialog("Liberar instalação")
+                    .setView(dialogScroll(form))
+                    .setPositiveButton("Liberar", (d, w) -> {
+                        try {
+                            Intent intent = new Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName()));
+                            startActivity(intent);
+                        } catch (Exception e) {
+                            Toast.makeText(this,
+                                    "Abra Configurações > Apps > AutoClick by KRUSH > "
+                                    + "Instalar apps desconhecidos e permita.",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNegativeButton("Agora não", (d, w) -> pendingInstallFile = null)
+                    .show();
+            return;
+        }
+        launchInstaller(apk);
+    }
+
+    private void launchInstaller(File apk) {
+        try {
+            Uri uri = Uri.parse("content://" + ApkProvider.AUTHORITY + "/" + apk.getName());
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível abrir o instalador. "
+                    + "Baixe a atualização pela página de releases do GitHub.",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private String trimNumber(double v) {
         if (v == Math.floor(v)) return String.valueOf((long) v);
         return String.format(Locale.US, "%.2f", v);
-    }
-
-    private void refreshMacroSpinner() {
-        List<String> names = Store.macroNames(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_dropdown_item, names);
-        macroSpinner.setAdapter(adapter);
-        int pos = names.indexOf(state.macroName);
-        if (pos >= 0) macroSpinner.setSelection(pos);
-    }
-
-    private void refreshPoints() {
-        pointsLayout.removeAllViews();
-        if (state.points.isEmpty()) {
-            pointsLayout.addView(label("Nenhum alvo ainda. Use os controles flutuantes sobre o jogo, ou o botão abaixo.", 14, Color.WHITE));
-            return;
-        }
-        int count = state.mode == Store.MODE_SINGLE
-                ? Math.min(1, state.points.size())
-                : state.points.size();
-        for (int i = 0; i < count; i++) {
-            final int index = i;
-            Store.Point p = state.points.get(i);
-            LinearLayout row = row();
-
-            TextView info = new TextView(this);
-            String tipo = p.type == Store.TYPE_SWIPE ? "deslize" : "clique";
-            String atraso = p.waitSeconds < 1
-                    ? (long) (p.waitSeconds * 1000) + "ms"
-                    : trimNumber(p.waitSeconds) + "s";
-            info.setText((i + 1) + ". " + tipo + " X=" + p.x + " Y=" + p.y
-                    + (p.type == Store.TYPE_SWIPE ? " até X=" + p.endX + " Y=" + p.endY : "")
-                    + "  atraso " + atraso);
-            info.setTextColor(Color.WHITE);
-            info.setTextSize(14);
-            info.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            row.addView(info);
-
-            Button configBtn = button("Configurar");
-            configBtn.setOnClickListener(v -> pointConfigDialog(index));
-            row.addView(configBtn);
-
-            Button removeBtn = button("Remover");
-            removeBtn.setOnClickListener(v -> {
-                saveFromUi();
-                state.points.remove(index);
-                Store.saveLast(this, state);
-                refreshPoints();
-                syncOverlay();
-            });
-            row.addView(removeBtn);
-            pointsLayout.addView(row);
-        }
-        if (state.mode == Store.MODE_SINGLE && state.points.size() > 1) {
-            pointsLayout.addView(label("Modo alvo único usa só o alvo 1; os outros ficam guardados para o modo multi alvos.", 12, 0xFF8AA5C4));
-        }
-    }
-
-    private void saveFromUi() {
-        state.macroName = macroNameInput.getText().toString().trim();
-        state.mode = modeGroup.getCheckedRadioButtonId() == modeSingleRadio.getId()
-                ? Store.MODE_SINGLE : Store.MODE_MULTI;
-        try {
-            state.singleInterval = Math.max(0,
-                    Double.parseDouble(singleIntervalInput.getText().toString()));
-        } catch (Exception ignored) {
-        }
-        state.singleIntervalUnit = singleIntervalUnit.getSelectedItemPosition();
-        state.speed = speedCheck.isChecked();
-        try {
-            state.cps = Math.max(1, Math.min(30, Integer.parseInt(cpsInput.getText().toString())));
-        } catch (Exception ignored) {
-        }
-        state.variationEnabled = variationCheck.isChecked();
-        try {
-            state.variation = Math.max(0, Double.parseDouble(variationInput.getText().toString()));
-        } catch (Exception ignored) {
-        }
-        state.stopMode = stopSpinner.getSelectedItemPosition();
-        try {
-            state.stopCycles = Math.max(0, Integer.parseInt(stopCyclesInput.getText().toString()));
-        } catch (Exception ignored) {
-        }
-        try {
-            state.stopMinutes = Math.max(0, Double.parseDouble(stopMinutesInput.getText().toString()));
-        } catch (Exception ignored) {
-        }
-        state.repeats = state.stopMode == Store.STOP_CYCLES ? state.stopCycles : 0;
-        state.firstFast = firstFastCheck.isChecked();
-        state.keepAwake = keepAwakeCheck.isChecked();
-        state.targetSize = targetSizeSpinner.getSelectedItemPosition();
-        state.panelSize = panelSizeSpinner.getSelectedItemPosition();
-        state.defaultType = defaultTypeSpinner.getSelectedItemPosition() == Store.TYPE_SWIPE
-                ? Store.TYPE_SWIPE : Store.TYPE_CLICK;
-        try {
-            state.defaultDelaySeconds = Math.max(0,
-                    Double.parseDouble(defaultDelayInput.getText().toString()));
-        } catch (Exception ignored) {
-        }
-        try {
-            state.defaultTouchMs = Math.max(10, Integer.parseInt(defaultTouchInput.getText().toString()));
-        } catch (Exception ignored) {
-        }
-        try {
-            state.defaultSwipeMs = Math.max(300, Integer.parseInt(defaultSwipeInput.getText().toString()));
-        } catch (Exception ignored) {
-        }
-        Store.saveLast(this, state);
     }
 }
